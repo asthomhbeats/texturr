@@ -1,4 +1,6 @@
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "Presets.h"
 #include "dsp/Saturator.h"
 
 namespace p = texturr::params;
@@ -9,52 +11,79 @@ TexturrProcessor::TexturrProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "texturr", p::createLayout())
 {
-    sizeValue    = apvts.getRawParameterValue (p::size);
-    densityValue = apvts.getRawParameterValue (p::density);
-    pitchValue   = apvts.getRawParameterValue (p::pitch);
-    cutoffValue  = apvts.getRawParameterValue (p::cutoff);
-    driveValue   = apvts.getRawParameterValue (p::drive);
-    mixValue     = apvts.getRawParameterValue (p::mix);
-    syncValue        = apvts.getRawParameterValue (p::sync);
-    scaleValue       = apvts.getRawParameterValue (p::scale);
-    voicesValue      = apvts.getRawParameterValue (p::voices);
-    pitchRandomValue = apvts.getRawParameterValue (p::pitchRandom);
-    sprayValue       = apvts.getRawParameterValue (p::spray);
-    offsetValue      = apvts.getRawParameterValue (p::offset);
-    reverseValue     = apvts.getRawParameterValue (p::reverse);
-    spreadValue      = apvts.getRawParameterValue (p::spread);
-    shapeValue       = apvts.getRawParameterValue (p::shape);
-    feedbackValue    = apvts.getRawParameterValue (p::feedback);
-    feedbackHpValue  = apvts.getRawParameterValue (p::feedbackHp);
-    feedbackLpValue  = apvts.getRawParameterValue (p::feedbackLp);
+    for (int l = 0; l < p::numLayers; ++l)
+    {
+        auto& layer = layers[static_cast<size_t> (l)];
+        for (int c = 0; c < p::numCont; ++c)
+            layer.raw[static_cast<size_t> (c)] = raw (p::layerId (l, p::cont[c].id));
+        layer.on         = raw (p::layerId (l, "on"));
+        layer.sync       = raw (p::layerId (l, "sync"));
+        layer.scale      = raw (p::layerId (l, "scale"));
+        layer.filterType = raw (p::layerId (l, "filter"));
+        layer.slope      = raw (p::layerId (l, "slope"));
+        layer.voices     = raw (p::layerId (l, "voices"));
+        layer.engine.setSeed (0x1234567u + 7919u * static_cast<unsigned> (l));
+    }
+
+    for (int m = 0; m < p::numMods; ++m)
+        for (int r = 0; r < p::numRoutes; ++r)
+        {
+            const juce::String n (r + 1);
+            auto& route = routes[static_cast<size_t> (m)][static_cast<size_t> (r)];
+            route.dest   = raw (p::modId (m, "dest" + n));
+            route.target = raw (p::modId (m, "layer" + n));
+            route.amount = raw (p::modId (m, "amount" + n));
+        }
+
+    lfoWave = raw ("m1_wave");     lfoSync = raw ("m1_sync");       lfoRate = raw ("m1_rate");
+    envAttack = raw ("m2_attack"); envRelease = raw ("m2_release");
+    randRate = raw ("m3_rate");    randSmooth = raw ("m3_smooth");
+    macro = raw ("m4_value");      freeze = raw ("freeze");
+    driveValue = raw ("drive");    mixValue = raw ("mix");          outputValue = raw ("output");
 }
 
 void TexturrProcessor::prepareToPlay (double sampleRate, int)
 {
-    engine.prepare (sampleRate);
-
-    for (auto* s : { &size, &density, &pitch, &drive, &mix, &pitchRandom,
-                     &spray, &offset, &reverse, &spread, &shape, &feedback })
-        s->reset (sampleRate, 0.02);
-    for (auto* s : { &cutoff, &feedbackHp, &feedbackLp })
-        s->reset (sampleRate, 0.02);
-
-    // Arranca en los valores actuales, sin rampa desde cero
     updateTargets();
-    for (auto* s : { &size, &density, &pitch, &drive, &mix, &pitchRandom,
-                     &spray, &offset, &reverse, &spread, &shape, &feedback })
-        s->setCurrentAndTargetValue (s->getTargetValue());
-    for (auto* s : { &cutoff, &feedbackHp, &feedbackLp })
-        s->setCurrentAndTargetValue (s->getTargetValue());
+    auto start = [sampleRate] (Linear& s)
+    {
+        const float target = s.getTargetValue();
+        s.reset (sampleRate, 0.02);
+        s.setCurrentAndTargetValue (target);
+    };
 
+    for (auto& layer : layers)
+    {
+        layer.engine.prepare (sampleRate);
+        for (auto& s : layer.smooth)
+            start (s);
+        start (layer.gate);
+    }
+    for (auto& mod : routes)
+        for (auto& route : mod)
+            start (route.smooth);
+    start (drive);
+    start (mix);
+    start (output);
+    start (macroSmooth);
     reset();
 }
 
 void TexturrProcessor::reset()
 {
-    engine.reset();
-    lowPass.reset();
-    coefficientCountdown = 0;
+    for (auto& layer : layers)
+    {
+        layer.engine.reset();
+        layer.seenSpawns = layer.engine.spawnCount();
+        for (auto& f : layer.filter)
+            f.reset();
+    }
+    lfo = {};
+    follower = {};
+    randomWalk = {};
+    envelope = 0.0f;
+    controlCountdown = 0;
+    playPosition = 0.0;
 }
 
 bool TexturrProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -66,21 +95,65 @@ bool TexturrProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 
 void TexturrProcessor::updateTargets()
 {
-    size.setTargetValue (sizeValue->load());
-    density.setTargetValue (densityValue->load());
-    pitch.setTargetValue (pitchValue->load());
-    cutoff.setTargetValue (cutoffValue->load());
+    for (auto& layer : layers)
+    {
+        for (size_t c = 0; c < p::numCont; ++c)
+            layer.smooth[c].setTargetValue (layer.raw[c]->load());
+        layer.gate.setTargetValue (layer.on->load() > 0.5f ? 1.0f : 0.0f);
+    }
+    for (auto& mod : routes)
+        for (auto& route : mod)
+            route.smooth.setTargetValue (route.amount->load());
     drive.setTargetValue (juce::Decibels::decibelsToGain (driveValue->load()));
     mix.setTargetValue (mixValue->load());
-    pitchRandom.setTargetValue (pitchRandomValue->load());
-    spray.setTargetValue (sprayValue->load());
-    offset.setTargetValue (offsetValue->load());
-    reverse.setTargetValue (reverseValue->load());
-    spread.setTargetValue (spreadValue->load());
-    shape.setTargetValue (shapeValue->load());
-    feedback.setTargetValue (feedbackValue->load());
-    feedbackHp.setTargetValue (feedbackHpValue->load());
-    feedbackLp.setTargetValue (feedbackLpValue->load());
+    output.setTargetValue (juce::Decibels::decibelsToGain (outputValue->load()));
+    macroSmooth.setTargetValue (macro->load());
+}
+
+// Cada 16 muestras: suma la modulacion y recalcula los coeficientes
+void TexturrProcessor::updateControl (Layer& layer, const std::array<float, p::numMods>& mods)
+{
+    const int index = static_cast<int> (&layer - layers.data());
+    std::array<float, 9> shift {};
+
+    for (size_t m = 0; m < routes.size(); ++m)
+        for (auto& route : routes[m])
+        {
+            const int dest = juce::roundToInt (route.dest->load());
+            const int target = juce::roundToInt (route.target->load());
+            if (dest == p::none || (target != 3 && target != index))
+                continue;
+            const float a = route.smooth.getCurrentValue();
+            shift[static_cast<size_t> (dest)] += mods[m] * a * std::abs (a);   // fino cerca de cero
+        }
+
+    auto v = layer.value;
+    v[p::pitch]    += 24.0f * shift[p::destPitch];
+    v[p::size]     *= std::exp2 (2.0f * shift[p::destSize]);
+    v[p::density]  *= std::exp2 (3.0f * shift[p::destDensity]);
+    v[p::offset]   += 1000.0f * shift[p::destOffset];
+    v[p::spray]    += 500.0f * shift[p::destSpray];
+    v[p::cutoff]   *= std::exp2 (5.0f * shift[p::destCutoff]);
+    v[p::level]    += 24.0f * shift[p::destLevel];
+    v[p::feedback] += 0.6f * shift[p::destFeedback];
+    for (int c = 0; c < p::numCont; ++c)
+        v[static_cast<size_t> (c)] = juce::jlimit (p::cont[c].lo, p::cont[c].hi, v[static_cast<size_t> (c)]);
+
+    auto& g = layer.grain;
+    g.sizeMs = v[p::size];             g.density = v[p::density];       g.shape = v[p::shape];
+    g.offsetMs = v[p::offset];         g.sprayMs = v[p::spray];         g.reverse = v[p::reverse];
+    g.pitch = v[p::pitch];             g.pitchRandom = v[p::pitchRandom];
+    g.spread = v[p::spread];           g.feedback = v[p::feedback];
+    g.feedbackHp = v[p::feedbackHp];   g.feedbackLp = v[p::feedbackLp];
+    g.scale = static_cast<texturr::Scale> (juce::roundToInt (layer.scale->load()));
+    g.voiceLimit = layer.on->load() > 0.5f ? juce::roundToInt (layer.voices->load()) : 0;
+
+    // En el fondo de la escala, Level silencia del todo
+    layer.gain = juce::Decibels::decibelsToGain (v[p::level], -48.0f);
+
+    const auto type = static_cast<texturr::Biquad::Type> (juce::roundToInt (layer.filterType->load()));
+    for (auto& f : layer.filter)
+        f.set (type, getSampleRate(), v[p::cutoff], v[p::reso]);
 }
 
 void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -93,13 +166,21 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     updateTargets();
 
-    auto* left = buffer.getWritePointer (0);
-    auto* right = channels > 1 ? buffer.getWritePointer (1) : nullptr;
+    // Se declara el puntero en uso y se comprueba que siga vigente
+    Sample* sample = nullptr;
+    do
+    {
+        sample = currentSample.load();
+        sampleInUse.store (sample);
+    } while (sample != currentSample.load());
+    if (sample != playing)
+    {
+        playing = sample;
+        playPosition = 0.0;
+    }
 
-    // Sincronia: tempo del host y, si esta reproduciendo, su rejilla
-    const float beats = p::syncBeats[juce::jlimit (0, 6, juce::roundToInt (syncValue->load()))];
     double bpm = 120.0, ppq = 0.0;
-    bool onGrid = false;
+    bool rolling = false;
     if (auto* host = getPlayHead())
         if (auto position = host->getPosition())
         {
@@ -108,86 +189,265 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if (auto hostPpq = position->getPpqPosition(); hostPpq && position->getIsPlaying())
             {
                 ppq = *hostPpq;
-                onGrid = beats > 0.0f;
+                rolling = true;
             }
         }
-    const double ppqPerSample = bpm / (60.0 * getSampleRate());
 
-    texturr::GrainParams grain;
-    grain.scale = static_cast<texturr::Scale> (juce::roundToInt (scaleValue->load()));
-    grain.voiceLimit = juce::roundToInt (voicesValue->load());
-    grain.externalClock = onGrid;
+    const double sr = getSampleRate();
+    const double ppqPerSample = bpm / (60.0 * sr);
+    const bool frozen = freeze->load() > 0.5f;
+
+    for (auto& layer : layers)
+    {
+        layer.beats = p::syncBeats[juce::jlimit (0, 6, juce::roundToInt (layer.sync->load()))];
+        layer.grain.freeze = frozen;
+        layer.grain.externalClock = rolling && layer.beats > 0.0f;
+    }
+
+    auto* left = buffer.getWritePointer (0);
+    auto* right = channels > 1 ? buffer.getWritePointer (1) : nullptr;
 
     for (int i = 0; i < buffer.getNumSamples(); ++i)
     {
-        const float dryL = left[i];
-        const float dryR = right != nullptr ? right[i] : dryL;
+        float dryL = left[i];
+        float dryR = right != nullptr ? right[i] : dryL;
 
-        grain.sizeMs      = size.getNextValue();
-        grain.density     = density.getNextValue();
-        grain.pitch       = pitch.getNextValue();
-        grain.pitchRandom = pitchRandom.getNextValue();
-        grain.sprayMs     = spray.getNextValue();
-        grain.offsetMs    = offset.getNextValue();
-        grain.reverse     = reverse.getNextValue();
-        grain.spread      = spread.getNextValue();
-        grain.shape       = shape.getNextValue();
-        grain.feedback    = feedback.getNextValue();
-        grain.feedbackHp  = feedbackHp.getNextValue();
-        grain.feedbackLp  = feedbackLp.getNextValue();
-        if (right == nullptr)
-            grain.spread = 0.0f;   // en mono el paneo solo quitaria nivel
-
-        if (beats > 0.0f)
+        if (sample != nullptr)   // el archivo en bucle sustituye a la entrada
         {
-            // Con sync, Density la marca la division (afecta a la ganancia)
-            grain.density = juce::jlimit (1.0f, 100.0f, static_cast<float> (bpm / 60.0) / beats);
-            if (onGrid)
-            {
-                const double now = ppq + i * ppqPerSample;
-                grain.trigger = std::floor (now / beats) != std::floor ((now - ppqPerSample) / beats);
-            }
+            const int length = sample->data.getNumSamples();
+            const int at = static_cast<int> (playPosition);
+            const int next = (at + 1) % length;
+            const float frac = static_cast<float> (playPosition - at);
+            const int rc = sample->data.getNumChannels() > 1 ? 1 : 0;
+            const float a = sample->data.getSample (0, at), b = sample->data.getSample (rc, at);
+            dryL = a + frac * (sample->data.getSample (0, next) - a);
+            dryR = b + frac * (sample->data.getSample (rc, next) - b);
+            playPosition += sample->rate / sr;
+            while (playPosition >= length)
+                playPosition -= length;
+        }
+
+        envelope = follower.next (0.5f * (dryL + dryR), sr, envAttack->load(), envRelease->load());
+
+        const bool control = controlCountdown-- <= 0;
+        std::array<float, p::numMods> mods {};
+        if (control)
+        {
+            controlCountdown = 15;
+            const double seconds = 16.0 / sr;
+            const float beats = p::lfoBeats[juce::jlimit (0, 7, juce::roundToInt (lfoSync->load()))];
+            if (beats > 0.0f && rolling)
+                lfo.phase = std::fmod ((ppq + i * ppqPerSample) / beats, 1.0);
+            const double lfoHz = beats > 0.0f ? bpm / (60.0 * beats) : lfoRate->load();
+
+            mods[0] = lfo.next (lfoHz * seconds, juce::roundToInt (lfoWave->load()));
+            mods[1] = envelope;
+            mods[2] = randomWalk.next (randRate->load() * seconds, randSmooth->load(), seconds);
+            mods[3] = macroSmooth.getCurrentValue();
         }
 
         float wetL = 0.0f, wetR = 0.0f;
-        engine.process (dryL, dryR, grain, wetL, wetR);
 
-        // Coeficientes cada 16 muestras: el cutoff ya va suavizado
-        const float hz = cutoff.getNextValue();
-        if (coefficientCountdown-- <= 0)
+        for (size_t l = 0; l < layers.size(); ++l)
         {
-            lowPass.setLowPass (getSampleRate(), hz);
-            coefficientCountdown = 15;
+            auto& layer = layers[l];
+            for (size_t c = 0; c < p::numCont; ++c)
+                layer.value[c] = layer.smooth[c].getNextValue();
+            if (control)
+                updateControl (layer, mods);
+
+            auto grain = layer.grain;
+            if (right == nullptr)
+                grain.spread = 0.0f;   // en mono el paneo solo quitaria nivel
+
+            if (layer.beats > 0.0f)
+            {
+                grain.density = juce::jlimit (1.0f, 100.0f, static_cast<float> (bpm / 60.0) / layer.beats);
+                if (grain.externalClock)
+                {
+                    const double now = ppq + i * ppqPerSample;
+                    grain.trigger = static_cast<long long> (std::floor (now / layer.beats))
+                                  != static_cast<long long> (std::floor ((now - ppqPerSample) / layer.beats));
+                }
+            }
+
+            float outL = 0.0f, outR = 0.0f;
+            layer.engine.process (dryL, dryR, grain, outL, outR);
+
+            if (layer.engine.spawnCount() != layer.seenSpawns)
+            {
+                layer.seenSpawns = layer.engine.spawnCount();
+                if (eventFifo.getFreeSpace() > 0)
+                {
+                    int start1, size1, start2, size2;
+                    eventFifo.prepareToWrite (1, start1, size1, start2, size2);
+                    const auto info = layer.engine.lastSpawn();
+                    events[static_cast<size_t> (size1 > 0 ? start1 : start2)] =
+                        { static_cast<int> (l), info.backSeconds, info.semitones, info.seconds };
+                    eventFifo.finishedWrite (1);
+                }
+            }
+
+            outL = layer.filter[0].process (0, outL);
+            outR = layer.filter[0].process (1, outR);
+            const float steepL = layer.filter[1].process (0, outL);
+            const float steepR = layer.filter[1].process (1, outR);
+            if (layer.slope->load() > 0.5f)
+            {
+                outL = steepL;
+                outR = steepR;
+            }
+
+            const float gain = layer.gain * layer.gate.getNextValue();
+            wetL += gain * outL;
+            wetR += gain * outR;
         }
 
-        const float gain = drive.getNextValue();
-        wetL = texturr::saturate (lowPass.process (0, wetL), gain);
-        wetR = texturr::saturate (lowPass.process (1, wetR), gain);
+        for (auto& mod : routes)
+            for (auto& route : mod)
+                route.smooth.getNextValue();
+        macroSmooth.getNextValue();
+
+        const float d = drive.getNextValue();
+        wetL = texturr::saturate (wetL, d);
+        wetR = texturr::saturate (wetR, d);
 
         const float m = mix.getNextValue();
-        left[i] = dryL + m * (wetL - dryL);
+        const float out = output.getNextValue();
+        left[i] = out * (dryL + m * (wetL - dryL));
         if (right != nullptr)
-            right[i] = dryR + m * (wetR - dryR);
+            right[i] = out * (dryR + m * (wetR - dryR));
+
+        scopePeak = juce::jmax (scopePeak, std::abs (dryL), std::abs (dryR));
+        if (++scopeCount >= static_cast<int> (sr * 0.02) && ! frozen)
+        {
+            const int w = scopeWrite.load();
+            scope[static_cast<size_t> (w)].store (scopePeak);
+            scopeWrite.store ((w + 1) % scopeSize);
+            scopePeak = 0.0f;
+            scopeCount = 0;
+        }
     }
+
+    sampleInUse.store (nullptr);
 }
 
-juce::AudioProcessorEditor* TexturrProcessor::createEditor()
+int TexturrProcessor::readGrainEvents (GrainEvent* out, int maxEvents)
 {
-    // Editor provisional: la UI pastel llega en la Fase 3
-    return new juce::GenericAudioProcessorEditor (*this);
+    int start1, size1, start2, size2;
+    eventFifo.prepareToRead (maxEvents, start1, size1, start2, size2);
+    for (int i = 0; i < size1; ++i) out[i] = events[static_cast<size_t> (start1 + i)];
+    for (int i = 0; i < size2; ++i) out[size1 + i] = events[static_cast<size_t> (start2 + i)];
+    eventFifo.finishedRead (size1 + size2);
+    return size1 + size2;
 }
+
+float TexturrProcessor::scopeValue (int ageInPoints) const
+{
+    const int i = (scopeWrite.load() - 1 - ageInPoints + 2 * scopeSize) % scopeSize;
+    return scope[static_cast<size_t> (i)].load();
+}
+
+void TexturrProcessor::applyPreset (int index)
+{
+    presetIndex = juce::jlimit (0, texturr::numPresets - 1, index);
+
+    for (auto* parameter : getParameters())
+        parameter->setValueNotifyingHost (parameter->getDefaultValue());
+
+    for (const auto& pair : juce::StringArray::fromTokens (texturr::presets[presetIndex].values, " ", ""))
+        if (auto* parameter = apvts.getParameter (pair.upToFirstOccurrenceOf ("=", false, false)))
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (
+                pair.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
+}
+
+bool TexturrProcessor::savePresetFile (const juce::File& file)
+{
+    auto xml = apvts.copyState().createXml();
+    return xml != nullptr && xml->writeTo (file);
+}
+
+bool TexturrProcessor::loadPresetFile (const juce::File& file)
+{
+    auto xml = juce::parseXML (file);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+        return false;
+    apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    return true;
+}
+
+// Se llama fuera del hilo de audio
+void TexturrProcessor::publish (std::unique_ptr<Sample> next)
+{
+    const juce::ScopedLock lock (sampleLock);
+    currentSample.store (next.get());
+    if (next != nullptr)
+        samples.push_back (std::move (next));
+
+    // Libera lo que ya no es el actual ni lo esta leyendo el hilo de audio
+    const auto* current = currentSample.load();
+    const auto* busy = sampleInUse.load();
+    samples.erase (std::remove_if (samples.begin(), samples.end(), [current, busy] (const auto& s)
+                   { return s.get() != current && s.get() != busy; }),
+                   samples.end());
+}
+
+bool TexturrProcessor::loadAudio (const juce::File& file)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples < 64 || reader->sampleRate <= 0.0)
+        return false;
+
+    // Maximo 60 segundos
+    const auto length = static_cast<int> (juce::jmin (reader->lengthInSamples,
+                                                      static_cast<juce::int64> (reader->sampleRate * 60.0)));
+    auto next = std::make_unique<Sample>();
+    next->data.setSize (juce::jmin (2, static_cast<int> (reader->numChannels)), length);
+    reader->read (&next->data, 0, length, 0, true, true);
+    next->rate = reader->sampleRate;
+    next->file = file;
+    publish (std::move (next));
+    return true;
+}
+
+void TexturrProcessor::clearAudio() { publish (nullptr); }
+
+juce::String TexturrProcessor::getAudioName() const
+{
+    const juce::ScopedLock lock (sampleLock);
+    const auto* s = currentSample.load();
+    return s != nullptr ? s->file.getFileName() : juce::String();
+}
+
+juce::AudioProcessorEditor* TexturrProcessor::createEditor() { return new TexturrEditor (*this); }
 
 void TexturrProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    {
+        const juce::ScopedLock lock (sampleLock);
+        const auto* s = currentSample.load();
+        state.setProperty ("audioFile", s != nullptr ? s->file.getFullPathName() : juce::String(), nullptr);
+    }
+    state.setProperty ("preset", presetIndex, nullptr);
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
 void TexturrProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
-    if (auto xml = getXmlFromBinary (data, sizeInBytes))
-        if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+        return;
+    auto state = juce::ValueTree::fromXml (*xml);
+    presetIndex = juce::jlimit (0, texturr::numPresets - 1, static_cast<int> (state.getProperty ("preset", 0)));
+    const juce::String path = state.getProperty ("audioFile").toString();
+    apvts.replaceState (state);
+
+    if (path.isEmpty() || ! juce::File::isAbsolutePath (path) || ! loadAudio (juce::File (path)))
+        clearAudio();
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

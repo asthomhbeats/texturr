@@ -8,8 +8,7 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 1.5. Completar Modulo A: spray, offset, sync, escala, reverse, spread, shape, voices,
      feedback con HP/LP.
 2. Secuenciador de 16 pasos sincronizado, 2 LFO, seguidor de envolvente, matriz de modulacion.
-3. UI pastel: fondo #f4f1ec, lavanda #c4bae3, salvia #9fc2c7, acento #e1ca46,
-   sin sombras, XY circular, buen contraste en textos y bordes.
+3. UI en tonos cafe, sin sombras, disco XY, buen contraste en textos y bordes.
 4. 2-3 slots de efectos (Delay / Reverb / Bitcrush).
 
 ## Reglas
@@ -29,3 +28,9 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 - La escala cuantiza el intervalo desde la nota original; no detecta tonalidad.
 - Feedback: salida del motor -> HP -> LP -> tanh -> buffer, maximo 0.95.
 - Sync alinea los granos a la rejilla del host mientras reproduce.
+- Referencia de funciones: autochroma. Interfaz, presets y codigo propios; no copiar su diseno.
+- Tres capas independientes (buffer, filtro y nivel propios).
+- Interfaz en tonos cafe (sustituye la paleta pastel).
+- Captura y prueba de presets: cmake -DTEXTURR_SNAPSHOT=ON, ejecutar texturr_snapshot salida.png.
+- Pendiente: secuenciador de pasos y slots de efectos.
+

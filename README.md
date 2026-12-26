@@ -1,6 +1,15 @@
 # texturr
 
-Plugin VST3 de efectos: motor granular, modulacion ritmica (Fase 2) y UI pastel (Fase 3).
+Plugin VST3 de efectos granulares: 3 capas, freeze, filtros por capa, 4 moduladores,
+carga de audio y presets.
+
+## Uso rapido
+- **Disco:** arrastra el circulo de la capa elegida. Horizontal = retardo, vertical = tono.
+- **Layer A/B/C:** elige la capa que editas; "Layer on" la activa.
+- **Freeze:** deja de grabar y juega con lo que ya esta en el buffer.
+- **Load audio** (o arrastrar un archivo): lo usa en bucle como entrada. **Live** vuelve a la entrada.
+- **Moduladores:** elige destino, capa y cantidad. Doble clic en cualquier control lo restablece.
+- **Save / Open:** presets propios en archivos `.texturr`.
 
 ## Descargar
 En GitHub: Actions → la ultima ejecucion de "Compilar texturr" → Artifacts.

@@ -29,8 +29,17 @@ struct GrainParams
     float feedback    = 0.0f;    // 0..0.95
     float feedbackHp  = 80.0f;   // Hz
     float feedbackLp  = 8000.0f; // Hz
+    bool  freeze        = false;     // deja de grabar el buffer
     bool  externalClock = false; // true: los granos nacen solo con trigger
     bool  trigger       = false;
+};
+
+// Datos del ultimo grano nacido, para la visualizacion
+struct SpawnInfo
+{
+    float backSeconds = 0.0f;
+    float semitones   = 0.0f;
+    float seconds     = 0.0f;
 };
 
 class GrainEngine
@@ -40,6 +49,7 @@ public:
     static constexpr double bufferSeconds = 5.0;
 
     void prepare (double sampleRate);
+    void setSeed (unsigned s) { startSeed = s; seed = s; }
     void reset();
 
     // Procesa una muestra estereo y devuelve solo la senal procesada (wet).
@@ -47,6 +57,8 @@ public:
                   float& outL, float& outR);
 
     int activeVoices() const;
+    unsigned spawnCount() const { return spawns; }
+    SpawnInfo lastSpawn() const { return last; }
 
 private:
     struct Voice
@@ -74,7 +86,10 @@ private:
     std::size_t writePos = 0;
     double sr = 44100.0;
     double spawnPhase = 1.0;
+    unsigned startSeed = 0x1234567u;
     unsigned seed = 0x1234567u;
+    unsigned spawns = 0;
+    SpawnInfo last;
 
     Biquad highPass, lowPass;            // filtros del lazo de realimentacion
     float lastHp = -1.0f, lastLp = -1.0f;

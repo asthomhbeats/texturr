@@ -5,78 +5,125 @@
 
 namespace texturr::params
 {
-inline constexpr const char* size    = "grainSize";
-inline constexpr const char* density = "density";
-inline constexpr const char* pitch   = "pitch";
-inline constexpr const char* cutoff  = "cutoff";
-inline constexpr const char* drive   = "drive";
-inline constexpr const char* mix     = "mix";
-inline constexpr const char* sync        = "sync";
-inline constexpr const char* scale       = "scale";
-inline constexpr const char* pitchRandom = "pitchRandom";
-inline constexpr const char* spray       = "spray";
-inline constexpr const char* offset      = "offset";
-inline constexpr const char* reverse     = "reverse";
-inline constexpr const char* spread      = "spread";
-inline constexpr const char* shape       = "shape";
-inline constexpr const char* voices      = "voices";
-inline constexpr const char* feedback    = "feedback";
-inline constexpr const char* feedbackHp  = "feedbackHp";
-inline constexpr const char* feedbackLp  = "feedbackLp";
+inline constexpr int numLayers = 3;
+inline constexpr int numMods = 4;      // LFO, envolvente, aleatorio, macro
+inline constexpr int numRoutes = 2;    // destinos por modulador
 
-// Duracion de cada division en negras; 0 = libre (manda Density)
+// Parametros continuos de cada capa (ID = prefijo "a_", "b_", "c_" + nombre)
+enum Cont { size, density, shape, offset, spray, reverse, pitch, pitchRandom, spread,
+            feedback, feedbackHp, feedbackLp, cutoff, reso, level, numCont };
+
+struct ContInfo { const char* id; const char* name; float lo, hi, centre, def; const char* unit; };
+
+inline constexpr ContInfo cont[numCont] = {
+    { "size",        "Size",      10.0f,  500.0f,   100.0f,  100.0f,   "ms"  },
+    { "density",     "Density",   1.0f,   100.0f,   20.0f,   20.0f,    "g/s" },
+    { "shape",       "Shape",     0.0f,   1.0f,     0.5f,    0.0f,     ""    },
+    { "offset",      "Offset",    0.0f,   2000.0f,  400.0f,  0.0f,     "ms"  },
+    { "spray",       "Spray",     0.0f,   1000.0f,  200.0f,  120.0f,   "ms"  },
+    { "reverse",     "Reverse",   0.0f,   1.0f,     0.5f,    0.0f,     ""    },
+    { "pitch",       "Pitch",     -24.0f, 24.0f,    0.0f,    0.0f,     "st"  },
+    { "pitchRandom", "Random",    0.0f,   24.0f,    6.0f,    0.0f,     "st"  },
+    { "spread",      "Spread",    0.0f,   1.0f,     0.5f,    0.6f,     ""    },
+    { "feedback",    "Feedback",  0.0f,   0.95f,    0.475f,  0.2f,     ""    },
+    { "feedbackHp",  "FB HP",     20.0f,  2000.0f,  200.0f,  120.0f,   "Hz"  },
+    { "feedbackLp",  "FB LP",     500.0f, 20000.0f, 4000.0f, 9000.0f,  "Hz"  },
+    { "cutoff",      "Cutoff",    40.0f,  20000.0f, 1000.0f, 14000.0f, "Hz"  },
+    { "reso",        "Reso",      0.5f,   8.0f,     2.0f,    0.71f,    ""    },
+    { "level",       "Level",     -48.0f, 12.0f,    -9.0f,   0.0f,     "dB"  },
+};
+
+inline juce::String layerId (int layer, const char* name)
+{
+    return juce::String::charToString (static_cast<juce::juce_wchar> ('a' + layer)) + "_" + name;
+}
+inline juce::String modId (int mod, const juce::String& name) { return "m" + juce::String (mod + 1) + "_" + name; }
+
+// Duracion de cada division en negras; 0 = libre
 inline constexpr float syncBeats[] = { 0.0f, 1.0f, 0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f, 0.125f };
+inline constexpr float lfoBeats[]  = { 0.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f };
+
+inline juce::StringArray syncNames()  { return { "Free", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }; }
+inline juce::StringArray lfoNames()   { return { "Free", "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16" }; }
+inline juce::StringArray scaleNames() { return { "Free", "Chromatic", "Major", "Minor", "Penta", "Oct+5th" }; }
+inline juce::StringArray filterNames(){ return { "LP", "HP", "BP" }; }
+inline juce::StringArray slopeNames() { return { "12 dB", "24 dB" }; }
+inline juce::StringArray waveNames()  { return { "Sine", "Triangle", "Square" }; }
+
+enum Dest { none, destPitch, destSize, destDensity, destOffset, destSpray, destCutoff, destLevel, destFeedback };
+inline juce::StringArray destNames()
+{
+    return { "-", "Pitch", "Size", "Density", "Offset", "Spray", "Cutoff", "Level", "Feedback" };
+}
+inline juce::StringArray targetNames() { return { "A", "B", "C", "All" }; }
 
 inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
-    using Float = juce::AudioParameterFloat;
-    using Range = juce::NormalisableRange<float>;
-
-    auto skewed = [] (float lo, float hi, float centre)
-    {
-        Range r (lo, hi);
-        r.setSkewForCentre (centre);
-        return r;
-    };
-
-    auto make = [] (const char* id, const char* name, Range range, float def, const char* unit)
-    {
-        return std::make_unique<Float> (juce::ParameterID { id, 1 }, name, range, def,
-                                        juce::AudioParameterFloatAttributes().withLabel (unit));
-    };
-
-    auto choice = [] (const char* id, const char* name, juce::StringArray items, int def)
-    {
-        return std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 1 }, name, items, def);
-    };
-
-    const Range unit (0.0f, 1.0f, 0.001f);
-
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    // Grano
-    layout.add (make (size,    "Grain Size", skewed (10.0f, 500.0f, 100.0f), 100.0f, "ms"));
-    layout.add (make (density, "Density",    skewed (1.0f, 100.0f, 20.0f),   20.0f,  "g/s"));
-    layout.add (choice (sync,  "Sync", { "Libre", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, 0));
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { voices, 1 }, "Voices", 1, 64, 64));
-    layout.add (make (shape,   "Shape",      unit, 0.0f, ""));
-    // Tiempo
-    layout.add (make (offset,  "Offset",     skewed (0.0f, 2000.0f, 300.0f), 0.0f,   "ms"));
-    layout.add (make (spray,   "Spray",      skewed (0.0f, 1000.0f, 200.0f), 120.0f, "ms"));
-    layout.add (make (reverse, "Reverse",    unit, 0.15f, ""));
-    // Tono y estereo
-    layout.add (make (pitch,       "Pitch",        Range (-24.0f, 24.0f, 0.01f), 0.0f,  "st"));
-    layout.add (make (pitchRandom, "Pitch Random", Range (0.0f, 24.0f, 0.01f),   12.0f, "st"));
-    layout.add (choice (scale, "Scale",
-                        { "Libre", "Cromatica", "Mayor", "Menor", "Pentatonica", "Octavas y quintas" }, 5));
-    layout.add (make (spread,  "Spread",     unit, 0.6f, ""));
-    // Realimentacion
-    layout.add (make (feedback,   "Feedback", Range (0.0f, 0.95f, 0.001f),       0.35f,   ""));
-    layout.add (make (feedbackHp, "FB HP",    skewed (20.0f, 2000.0f, 200.0f),   120.0f,  "Hz"));
-    layout.add (make (feedbackLp, "FB LP",    skewed (500.0f, 20000.0f, 4000.0f), 7000.0f, "Hz"));
-    // Salida
-    layout.add (make (cutoff,  "LP Cutoff",  skewed (40.0f, 20000.0f, 1000.0f),  12000.0f, "Hz"));
-    layout.add (make (drive,   "Drive",      Range (0.0f, 24.0f, 0.1f),          0.0f,     "dB"));
-    layout.add (make (mix,     "Mix",        unit,                               0.5f,     ""));
+
+    auto number = [&layout] (const juce::String& id, const juce::String& name, float lo, float hi,
+                             float centre, float def, const char* unit)
+    {
+        juce::NormalisableRange<float> range (lo, hi);
+        if (centre > lo && std::abs (centre - 0.5f * (lo + hi)) > 0.001f)
+            range.setSkewForCentre (centre);
+
+        const juce::String suffix (unit);
+        auto text = [suffix] (float v, int)
+        {
+            const float a = std::abs (v);
+            return juce::String (v, a >= 100.0f ? 0 : a >= 10.0f ? 1 : 2) + (suffix.isEmpty() ? "" : " " + suffix);
+        };
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { id, 1 }, name, range, def,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction (text)));
+    };
+    auto choice = [&layout] (const juce::String& id, const juce::String& name, const juce::StringArray& items, int def)
+    {
+        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 1 }, name, items, def));
+    };
+    auto toggle = [&layout] (const juce::String& id, const juce::String& name, bool def)
+    {
+        layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, name, def));
+    };
+
+    for (int l = 0; l < numLayers; ++l)
+    {
+        const juce::String tag = juce::String::charToString (static_cast<juce::juce_wchar> ('A' + l)) + " ";
+        toggle (layerId (l, "on"), tag + "On", l == 0);
+        for (const auto& c : cont)
+            number (layerId (l, c.id), tag + c.name, c.lo, c.hi, c.centre, c.def, c.unit);
+        choice (layerId (l, "sync"), tag + "Sync", syncNames(), 0);
+        choice (layerId (l, "scale"), tag + "Scale", scaleNames(), 0);
+        choice (layerId (l, "filter"), tag + "Filter", filterNames(), 0);
+        choice (layerId (l, "slope"), tag + "Slope", slopeNames(), 0);
+        layout.add (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { layerId (l, "voices"), 1 }, tag + "Voices", 1, 64, 64));
+    }
+
+    choice (modId (0, "wave"), "LFO Wave", waveNames(), 0);
+    choice (modId (0, "sync"), "LFO Sync", lfoNames(), 0);
+    number (modId (0, "rate"), "LFO Rate", 0.02f, 20.0f, 1.0f, 0.5f, "Hz");
+    number (modId (1, "attack"), "Env Attack", 1.0f, 500.0f, 40.0f, 10.0f, "ms");
+    number (modId (1, "release"), "Env Release", 10.0f, 2000.0f, 250.0f, 200.0f, "ms");
+    number (modId (2, "rate"), "Random Rate", 0.05f, 20.0f, 2.0f, 2.0f, "Hz");
+    number (modId (2, "smooth"), "Random Smooth", 0.0f, 1.0f, 0.5f, 0.3f, "");
+    number (modId (3, "value"), "Macro", 0.0f, 1.0f, 0.5f, 0.0f, "");
+
+    const char* modNames[numMods] = { "LFO", "Env", "Random", "Macro" };
+    for (int m = 0; m < numMods; ++m)
+        for (int r = 0; r < numRoutes; ++r)
+        {
+            const juce::String n (r + 1), tag = juce::String (modNames[m]) + " " + n + " ";
+            choice (modId (m, "dest" + n), tag + "Dest", destNames(), 0);
+            choice (modId (m, "layer" + n), tag + "Layer", targetNames(), 3);
+            number (modId (m, "amount" + n), tag + "Amount", -1.0f, 1.0f, 0.0f, 0.0f, "");
+        }
+
+    toggle ("freeze", "Freeze", false);
+    number ("drive", "Drive", 0.0f, 24.0f, 12.0f, 0.0f, "dB");
+    number ("mix", "Mix", 0.0f, 1.0f, 0.5f, 0.5f, "");
+    number ("output", "Output", -24.0f, 12.0f, -6.0f, 0.0f, "dB");
     return layout;
 }
 }

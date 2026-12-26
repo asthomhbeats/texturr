@@ -5,10 +5,16 @@
 #include "Parameters.h"
 #include "dsp/Biquad.h"
 #include "dsp/GrainEngine.h"
+#include "dsp/Modulators.h"
+
+#include <array>
 
 class TexturrProcessor : public juce::AudioProcessor
 {
 public:
+    struct GrainEvent { int layer; float back, semitones, seconds; };
+    static constexpr int scopeSize = 240;
+
     TexturrProcessor();
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -35,40 +41,89 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
-private:
-    void updateTargets();
+    // Hilo de mensajes
+    void applyPreset (int index);
+    int getPresetIndex() const { return presetIndex; }
+    bool savePresetFile (const juce::File&);
+    bool loadPresetFile (const juce::File&);
+    bool loadAudio (const juce::File&);
+    void clearAudio();
+    juce::String getAudioName() const;
+    int readGrainEvents (GrainEvent* out, int maxEvents);
+    float scopeValue (int ageInPoints) const;
 
     juce::AudioProcessorValueTreeState apvts;
 
-    std::atomic<float>* sizeValue;
-    std::atomic<float>* densityValue;
-    std::atomic<float>* pitchValue;
-    std::atomic<float>* cutoffValue;
+private:
+    using Linear = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>;
+
+    struct Layer
+    {
+        texturr::GrainEngine engine;
+        std::array<texturr::Biquad, 2> filter;
+        std::array<std::atomic<float>*, texturr::params::numCont> raw {};
+        std::array<Linear, texturr::params::numCont> smooth;
+        std::array<float, texturr::params::numCont> value {};
+        std::atomic<float>* on = nullptr;
+        std::atomic<float>* sync = nullptr;
+        std::atomic<float>* scale = nullptr;
+        std::atomic<float>* filterType = nullptr;
+        std::atomic<float>* slope = nullptr;
+        std::atomic<float>* voices = nullptr;
+        Linear gate;
+        texturr::GrainParams grain;
+        float beats = 0.0f, gain = 1.0f;
+        unsigned seenSpawns = 0;
+    };
+
+    struct Route { std::atomic<float>* dest; std::atomic<float>* target; std::atomic<float>* amount; Linear smooth; };
+
+    std::atomic<float>* raw (const juce::String& id) { return apvts.getRawParameterValue (id); }
+    void updateTargets();
+    void updateControl (Layer&, const std::array<float, texturr::params::numMods>& mods);
+
+    std::array<Layer, texturr::params::numLayers> layers;
+    std::array<std::array<Route, texturr::params::numRoutes>, texturr::params::numMods> routes;
+
+    std::atomic<float>* lfoWave;
+    std::atomic<float>* lfoSync;
+    std::atomic<float>* lfoRate;
+    std::atomic<float>* envAttack;
+    std::atomic<float>* envRelease;
+    std::atomic<float>* randRate;
+    std::atomic<float>* randSmooth;
+    std::atomic<float>* macro;
+    std::atomic<float>* freeze;
     std::atomic<float>* driveValue;
     std::atomic<float>* mixValue;
+    std::atomic<float>* outputValue;
+    Linear drive, mix, output, macroSmooth;
 
-    using Linear = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>;
-    using Multiplicative = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative>;
-    Linear size, density, pitch, drive, mix;
-    Multiplicative cutoff, feedbackHp, feedbackLp;
-    Linear pitchRandom, spray, offset, reverse, spread, shape, feedback;
+    texturr::Lfo lfo;
+    texturr::Follower follower;
+    texturr::RandomWalk randomWalk;
+    float envelope = 0.0f;
+    int controlCountdown = 0;
 
-    std::atomic<float>* syncValue;
-    std::atomic<float>* scaleValue;
-    std::atomic<float>* voicesValue;
-    std::atomic<float>* pitchRandomValue;
-    std::atomic<float>* sprayValue;
-    std::atomic<float>* offsetValue;
-    std::atomic<float>* reverseValue;
-    std::atomic<float>* spreadValue;
-    std::atomic<float>* shapeValue;
-    std::atomic<float>* feedbackValue;
-    std::atomic<float>* feedbackHpValue;
-    std::atomic<float>* feedbackLpValue;
+    // Audio cargado: el hilo de audio solo lee punteros atomicos
+    struct Sample { juce::AudioBuffer<float> data; double rate = 44100.0; juce::File file; };
+    void publish (std::unique_ptr<Sample>);
+    juce::CriticalSection sampleLock;                    // solo entre hilos no-audio
+    std::vector<std::unique_ptr<Sample>> samples;
+    std::atomic<Sample*> currentSample { nullptr };
+    std::atomic<Sample*> sampleInUse { nullptr };
+    const Sample* playing = nullptr;
+    double playPosition = 0.0;
 
-    texturr::GrainEngine engine;
-    texturr::Biquad lowPass;
-    int coefficientCountdown = 0;
+    // Para la interfaz
+    juce::AbstractFifo eventFifo { 512 };
+    std::array<GrainEvent, 512> events {};
+    std::array<std::atomic<float>, scopeSize> scope {};
+    std::atomic<int> scopeWrite { 0 };
+    float scopePeak = 0.0f;
+    int scopeCount = 0;
+
+    int presetIndex = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TexturrProcessor)
 };

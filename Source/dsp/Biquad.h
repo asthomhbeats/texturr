@@ -1,4 +1,4 @@
-// Biquad paso bajo / paso alto de 12 dB/oct (formulas RBJ), forma directa I, estado propio.
+// Biquad multimodo (formulas RBJ), forma directa I, estado propio.
 #pragma once
 
 #include <algorithm>
@@ -11,29 +11,33 @@ namespace texturr
 class Biquad
 {
 public:
+    enum class Type { lowPass = 0, highPass, bandPass };
+
     void reset() { state = {}; }
 
-    void setLowPass (double sampleRate, double hz)  { set (sampleRate, hz, false); }
-    void setHighPass (double sampleRate, double hz) { set (sampleRate, hz, true); }
-
-private:
-    void set (double sampleRate, double hz, bool high)
+    void set (Type type, double sampleRate, double hz, double q = 0.70710678118654752)
     {
-        const double f = std::min (hz, 0.45 * sampleRate);   // lejos de Nyquist
+        const double f = std::clamp (hz, 10.0, 0.45 * sampleRate);   // lejos de Nyquist
         const double w = 2.0 * 3.14159265358979323846 * f / sampleRate;
-        const double alpha = std::sin (w) / (2.0 * 0.70710678118654752);
+        const double alpha = std::sin (w) / (2.0 * q);
         const double c = std::cos (w);
         const double a0 = 1.0 + alpha;
+        double n0, n1, n2;
 
-        const double k = high ? 1.0 + c : 1.0 - c;
-        b0 = static_cast<float> (k * 0.5 / a0);
-        b1 = static_cast<float> ((high ? -k : k) / a0);
-        b2 = b0;
+        if (type == Type::lowPass)       { n0 = (1.0 - c) * 0.5; n1 = 1.0 - c;    n2 = n0; }
+        else if (type == Type::highPass) { n0 = (1.0 + c) * 0.5; n1 = -(1.0 + c); n2 = n0; }
+        else                             { n0 = alpha;           n1 = 0.0;        n2 = -alpha; }
+
+        b0 = static_cast<float> (n0 / a0);
+        b1 = static_cast<float> (n1 / a0);
+        b2 = static_cast<float> (n2 / a0);
         a1 = static_cast<float> (-2.0 * c / a0);
         a2 = static_cast<float> ((1.0 - alpha) / a0);
     }
 
-public:
+    void setLowPass (double sampleRate, double hz)  { set (Type::lowPass, sampleRate, hz); }
+    void setHighPass (double sampleRate, double hz) { set (Type::highPass, sampleRate, hz); }
+
     float process (int channel, float x)
     {
         auto& s = state[static_cast<std::size_t> (channel)];

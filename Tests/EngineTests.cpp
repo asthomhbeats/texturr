@@ -1,5 +1,6 @@
 // Pruebas offline del motor, sin JUCE ni DAW.
 #include "dsp/GrainEngine.h"
+#include "dsp/Modulators.h"
 
 #include <cmath>
 #include <cstdio>
@@ -157,5 +158,36 @@ int main()
     clocked.trigger = true;
     engine.process (0.0f, 0.0f, clocked, l, r);
     check (engine.activeVoices() == 1, "con trigger nace un grano");
+    // 8. Freeze: sigue sonando lo grabado aunque la entrada calle
+    engine.reset();
+    auto held = basic (100.0f, 20.0f, 1.0f);
+    for (int i = 0; i < 6 * 48000; ++i)
+    {
+        const float x = static_cast<float> (std::sin (0.05 * i));
+        engine.process (x, x, held, l, r);
+    }
+    held.freeze = true;
+    float kept = 0.0f;
+    for (int i = 0; i < 10 * 48000; ++i)
+    {
+        engine.process (0.0f, 0.0f, held, l, r);
+        if (i > 9 * 48000)
+            kept = std::fmax (kept, std::fabs (l));
+    }
+    check (kept > 0.2f, "freeze conserva el audio");
+
+    // 9. Moduladores dentro de rango
+    texturr::Lfo lfo;
+    texturr::Follower env;
+    texturr::RandomWalk walk;
+    bool inRange = true;
+    for (int i = 0; i < 20000; ++i)
+    {
+        inRange = inRange && std::fabs (lfo.next (0.013, i % 3)) <= 1.0f
+                          && std::fabs (walk.next (0.01, 0.2f, 0.001)) <= 1.0f;
+        const float e = env.next (static_cast<float> (2.0 * std::sin (0.1 * i)), sr, 5.0f, 100.0f);
+        inRange = inRange && e >= 0.0f && e <= 1.0f;
+    }
+    check (inRange, "moduladores en rango");
     return 0;
 }

@@ -1,0 +1,45 @@
+// Presets propios de texturr. Cada uno parte de los valores por defecto y
+// cambia solo lo indicado ("id=valor"; en las listas, el indice).
+#pragma once
+
+namespace texturr
+{
+struct Preset { const char* name; const char* values; };
+
+inline constexpr Preset presets[] = {
+    { "Init", "" },
+    // Nubes
+    { "Cloud - Cafe con leche", "a_size=260 a_density=25 a_spray=400 a_feedback=0.5 a_feedbackLp=4500 a_shape=0 mix=0.6" },
+    { "Cloud - Vapor", "a_size=400 a_density=30 a_spray=700 a_pitch=12 a_level=-6 b_on=1 b_size=350 b_spray=500 b_feedback=0.6 mix=0.7" },
+    { "Cloud - Pentatonic rain", "a_size=120 a_density=18 a_pitchRandom=12 a_scale=4 a_spray=500 a_feedback=0.45 mix=0.6" },
+    { "Cloud - Deep roast", "a_size=450 a_pitch=-12 a_spray=300 a_cutoff=1800 a_feedback=0.55 b_on=1 b_size=300 b_pitch=-24 b_level=-9 mix=0.6" },
+    { "Cloud - Backwards", "a_size=350 a_reverse=1 a_spray=250 a_feedback=0.5 mix=0.65" },
+    // Reverb
+    { "Space - Small wood room", "a_size=70 a_density=90 a_offset=12 a_spray=60 a_feedback=0.35 a_feedbackLp=3500 a_spread=1 mix=0.35" },
+    { "Space - Long hall", "a_size=200 a_density=60 a_offset=40 a_spray=350 a_feedback=0.82 a_feedbackLp=5000 a_spread=1 b_on=1 b_size=260 b_density=40 b_offset=120 b_spray=600 b_feedback=0.8 b_level=-8 mix=0.45" },
+    { "Space - Shimmer", "a_size=250 a_density=35 a_spray=300 a_feedback=0.75 b_on=1 b_pitch=12 b_size=200 b_spray=400 b_feedback=0.7 b_feedbackHp=500 b_level=-9 mix=0.5" },
+    // Chorus
+    { "Chorus - Gentle", "a_size=90 a_density=35 a_offset=14 a_spray=12 a_pitchRandom=0.15 a_spread=1 a_feedback=0 mix=0.5" },
+    { "Chorus - Wide trio", "a_size=80 a_offset=10 a_spray=8 a_pitch=0.1 a_feedback=0 b_on=1 b_size=110 b_offset=22 b_spray=10 b_pitch=-0.1 b_level=0 c_on=1 c_size=60 c_offset=34 c_spray=15 c_level=-6 m1_rate=0.35 m1_dest1=4 m1_amount1=0.12 mix=0.55" },
+    // Wow y cinta
+    { "Tape - Wow", "a_size=120 a_density=40 a_offset=20 a_spray=0 a_spread=0 a_feedback=0 a_cutoff=7000 m1_rate=0.8 m1_dest1=1 m1_amount1=0.16 m3_rate=6 m3_dest1=1 m3_amount1=0.07 drive=6 mix=1" },
+    { "Tape - Warped memory", "a_size=250 a_offset=250 a_spray=40 a_feedback=0.55 a_feedbackLp=2800 a_cutoff=4500 m1_rate=0.25 m1_dest1=1 m1_amount1=0.22 drive=8 mix=0.6" },
+    // Radio
+    { "Radio - Small speaker", "a_size=60 a_density=50 a_spray=0 a_spread=0 a_feedback=0 a_filter=2 a_slope=1 a_cutoff=1500 a_reso=0.9 drive=16 mix=1 output=-4" },
+    { "Radio - Lost signal", "a_size=45 a_density=25 a_spray=30 a_filter=2 a_cutoff=1800 a_reso=2.5 m3_rate=7 m3_smooth=0 m3_dest1=6 m3_amount1=0.6 m3_dest2=7 m3_amount2=0.7 drive=12 mix=0.9" },
+    // Bateria
+    { "Drums - Thickener", "a_size=30 a_density=80 a_offset=8 a_spray=4 a_pitch=-12 a_spread=0.3 a_feedback=0 a_cutoff=2500 drive=9 mix=0.35" },
+    { "Drums - Room smack", "a_size=50 a_density=70 a_offset=18 a_spray=25 a_feedback=0.4 a_spread=1 m2_attack=2 m2_release=120 m2_dest1=7 m2_amount1=0.5 drive=10 mix=0.4" },
+    { "Drums - Ghost hits", "a_sync=4 a_size=70 a_offset=250 a_spray=250 a_reverse=0.3 a_feedback=0.3 mix=0.45" },
+    // Ritmo
+    { "Rhythm - Sixteenths", "a_sync=4 a_size=80 a_spray=0 a_feedback=0.3 a_shape=0.7 mix=0.6" },
+    { "Rhythm - Triplet steps", "a_sync=3 a_size=140 a_spray=0 a_offset=200 a_pitchRandom=12 a_scale=5 a_shape=0.6 a_feedback=0.4 mix=0.6" },
+    { "Rhythm - Call and answer", "a_sync=2 a_size=160 a_spray=0 a_spread=1 b_on=1 b_sync=3 b_size=90 b_offset=330 b_pitch=7 b_spray=0 b_level=-4 b_shape=0.8 mix=0.6" },
+    { "Rhythm - Filter pulse", "a_sync=4 a_size=110 a_cutoff=1200 a_reso=3 m1_sync=5 m1_wave=1 m1_dest1=6 m1_amount1=0.65 a_feedback=0.45 mix=0.7" },
+    // Juego
+    { "Play - Glitch table", "a_sync=4 a_size=55 a_offset=300 a_reverse=0.4 a_shape=1 m3_rate=8 m3_smooth=0 m3_dest1=4 m3_amount1=0.6 m3_dest2=1 m3_amount2=0.7 a_scale=5 mix=0.7" },
+    { "Play - Follow my touch", "a_size=100 a_density=12 a_spray=200 m2_dest1=3 m2_amount1=0.8 m2_dest2=1 m2_amount2=0.7 a_scale=2 mix=0.6" },
+    { "Play - Macro bloom", "a_size=120 a_spray=80 m4_dest1=5 m4_amount1=0.9 m4_dest2=8 m4_amount2=0.9 b_on=1 b_pitch=12 b_level=-18 mix=0.55" },
+};
+inline constexpr int numPresets = static_cast<int> (sizeof (presets) / sizeof (presets[0]));
+}

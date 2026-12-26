@@ -34,7 +34,7 @@ void GrainEngine::reset()
         v.active = false;
     writePos = 0;
     spawnPhase = 1.0;   // el primer grano nace en la primera muestra
-    seed = 0x1234567u;
+    seed = startSeed;
     highPass.reset();
     lowPass.reset();
     lastHp = lastLp = -1.0f;
@@ -79,8 +79,10 @@ void GrainEngine::spawn (const GrainParams& p)
         //  - reverse: crece (1 + ratio) por muestra
         // Se limita para no salir nunca del buffer.
         const double d = v.duration;
-        const double minimum = (backwards ? 0.0 : std::max (1.0, ratio - 1.0) * d) + 4.0;
-        const double growth = backwards ? (1.0 + ratio) * d : std::max (0.0, 1.0 - ratio) * d;
+        // Con freeze la cabeza no avanza: la distancia cambia solo por la lectura
+        const double minimum = (backwards ? 0.0 : (p.freeze ? ratio : std::max (1.0, ratio - 1.0)) * d) + 4.0;
+        const double growth = backwards ? ((p.freeze ? 0.0 : 1.0) + ratio) * d
+                                        : (p.freeze ? 0.0 : std::max (0.0, 1.0 - ratio) * d);
         const double maximum = static_cast<double> (mask + 1) - growth - 8.0;
         const double extra = (p.offsetMs + p.sprayMs * random()) * 0.001 * sr;
         const double lookback = std::min (minimum + extra, maximum);
@@ -96,6 +98,8 @@ void GrainEngine::spawn (const GrainParams& p)
         v.taper = 1.0f - 0.9f * p.shape;
 
         v.active = true;
+        last = { static_cast<float> (lookback / sr), semis, static_cast<float> (d / sr) };
+        ++spawns;
         return;
     }
 }
@@ -130,8 +134,11 @@ void GrainEngine::process (float inL, float inR, const GrainParams& p,
 
     const float backL = std::tanh (lowPass.process (0, highPass.process (0, fbL)));
     const float backR = std::tanh (lowPass.process (1, highPass.process (1, fbR)));
-    left[writePos] = inL + p.feedback * backL;
-    right[writePos] = inR + p.feedback * backR;
+    if (! p.freeze)
+    {
+        left[writePos] = inL + p.feedback * backL;
+        right[writePos] = inR + p.feedback * backR;
+    }
 
     if (p.externalClock)
     {
@@ -179,7 +186,8 @@ void GrainEngine::process (float inL, float inR, const GrainParams& p,
     outL = fbL = sumL * gain;
     outR = fbR = sumR * gain;
 
-    writePos = (writePos + 1) & mask;
+    if (! p.freeze)
+        writePos = (writePos + 1) & mask;
 }
 
 } // namespace texturr
