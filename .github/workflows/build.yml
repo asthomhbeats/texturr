@@ -1,0 +1,56 @@
+name: Compilar texturr
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows }
+          - { os: macos-15, name: Mac }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel 3
+
+      - name: Pruebas del motor
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Firmar (Mac, firma ad-hoc)
+        if: runner.os == 'macOS'
+        run: codesign --force --deep --sign - build/texturr_artefacts/Release/VST3/texturr.vst3
+
+      - name: Empaquetar
+        shell: bash
+        run: |
+          cd build/texturr_artefacts/Release/VST3
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            ditto -c -k --keepParent texturr.vst3 "$GITHUB_WORKSPACE/texturr-Mac.zip"
+          else
+            7z a "$GITHUB_WORKSPACE/texturr-Windows.zip" texturr.vst3
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: texturr-${{ matrix.name }}
+          path: texturr-*.zip
+
+      - name: Validar con pluginval
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then OS=macOS; EXE=./pluginval.app/Contents/MacOS/pluginval
+          else OS=Windows; EXE=./pluginval.exe; fi
+          curl -sSLo pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_$OS.zip"
+          7z x -y pv.zip > /dev/null
+          if [ "$OS" = "macOS" ]; then chmod +x "$EXE"; fi
+          "$EXE" --strictness-level 5 --validate "$PWD/build/texturr_artefacts/Release/VST3/texturr.vst3"
