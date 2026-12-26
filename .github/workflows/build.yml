@@ -1,9 +1,9 @@
-name: Compilar texturr
+name: Probar maquinas Mac
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [mac-runners]
 
 jobs:
   build:
@@ -11,8 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: Windows }
-          - { os: macos-15-intel, name: Mac }
+          - { os: macos-26-intel, name: Mac-26-intel }
+          - { os: macos-26, name: Mac-26 }
+          - { os: macos-15-intel, name: Mac-15-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
