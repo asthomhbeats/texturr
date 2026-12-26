@@ -6,6 +6,18 @@
 #include <cstdlib>
 
 using texturr::GrainEngine;
+using texturr::GrainParams;
+using texturr::Scale;
+
+// Atajo: parametros neutros salvo tamano, densidad y ratio de pitch
+static GrainParams basic (float size, float density, float ratio)
+{
+    GrainParams p;
+    p.sizeMs = size;
+    p.density = density;
+    p.pitch = 12.0f * std::log2 (ratio);
+    return p;
+}
 
 static void check (bool ok, const char* what)
 {
@@ -33,7 +45,7 @@ int main()
                 {
                     const float x = static_cast<float> (std::sin (2.0 * 3.14159265358979 * 220.0 * i / sr));
                     float l = 0, r = 0;
-                    engine.process (x, x, size, density, ratio, l, r);
+                    engine.process (x, x, basic (size, density, ratio), l, r);
                     finite = finite && std::isfinite (l) && std::isfinite (r);
                     peak = std::fmax (peak, std::fabs (l));
                     peakVoices = std::max (peakVoices, engine.activeVoices());
@@ -55,7 +67,7 @@ int main()
         {
             float l = 0, r = 0;
             // un solo grano a la vez: ganancia 1, salida = ventana * muestra leida
-            engine.process (static_cast<float> (i), 0.0f, 500.0f, 1.0f, ratio, l, r);
+            engine.process (static_cast<float> (i), 0.0f, basic (500.0f, 1.0f, ratio), l, r);
             causal = causal && l <= static_cast<float> (i) && l >= 0.0f;
         }
         check (causal, "pitch alto sin adelantar la escritura");
@@ -67,9 +79,83 @@ int main()
     for (int i = 0; i < 48000; ++i)
     {
         float l = 0, r = 0;
-        engine.process (0.0f, 0.0f, 100.0f, 20.0f, 1.0f, l, r);
+        engine.process (0.0f, 0.0f, basic (100.0f, 20.0f, 1.0f), l, r);
         residue = std::fmax (residue, std::fabs (l) + std::fabs (r));
     }
     check (residue == 0.0f, "silencio");
+    // 4. Reverse, offset y spray al maximo: la lectura sigue siendo causal
+    for (float ratio : { 0.25f, 1.0f, 4.0f })
+        for (float reverse : { 0.0f, 1.0f })
+        {
+            engine.reset();
+            auto p = basic (500.0f, 1.0f, ratio);
+            p.offsetMs = 2000.0f;
+            p.sprayMs = 1000.0f;
+            p.reverse = reverse;
+            bool causal = true;
+            for (int i = 0; i < 20 * 48000; ++i)
+            {
+                float l = 0, r = 0;
+                engine.process (static_cast<float> (i), 0.0f, p, l, r);
+                causal = causal && l <= static_cast<float> (i) && l >= -0.01f;
+            }
+            check (causal, "offset/spray/reverse dentro del buffer");
+        }
+
+    // 5. Feedback maximo: acotado durante 30 s y decae al bajarlo
+    engine.reset();
+    GrainParams loop = basic (200.0f, 40.0f, 1.0f);
+    loop.feedback = 0.95f;
+    loop.sprayMs = 300.0f;
+    loop.spread = 1.0f;
+    float loudest = 0.0f;
+    for (int i = 0; i < 30 * 48000; ++i)
+    {
+        const float x = i < 48000 ? static_cast<float> (std::sin (0.03 * i)) : 0.0f;
+        float l = 0, r = 0;
+        engine.process (x, x, loop, l, r);
+        loudest = std::fmax (loudest, std::fmax (std::fabs (l), std::fabs (r)));
+    }
+    std::printf ("pico con feedback 0.95: %.2f\n", loudest);
+    check (std::isfinite (loudest) && loudest < 12.0f, "feedback acotado");
+
+    loop.feedback = 0.0f;
+    float tail = 0.0f;
+    for (int i = 0; i < 12 * 48000; ++i)
+    {
+        float l = 0, r = 0;
+        engine.process (0.0f, 0.0f, loop, l, r);
+        if (i > 11 * 48000)
+            tail = std::fmax (tail, std::fabs (l));
+    }
+    check (tail < 1.0e-6f, "la cola se apaga sin feedback");
+
+    // 6. Cuantizacion
+    check (texturr::quantise (4.4f, Scale::major) == 4.0f, "mayor: tercera mayor");
+    check (texturr::quantise (3.6f, Scale::minor) == 3.0f, "menor: tercera menor");
+    check (texturr::quantise (-5.2f, Scale::major) == -5.0f, "intervalos negativos");
+    check (texturr::quantise (9.0f, Scale::octavesFifths) == 7.0f, "octavas y quintas");
+    check (texturr::quantise (2.37f, Scale::free) == 2.37f, "libre no cambia");
+
+    // 7. Voices limita y el reloj externo solo dispara con trigger
+    engine.reset();
+    auto limited = basic (500.0f, 100.0f, 1.0f);
+    limited.voiceLimit = 3;
+    for (int i = 0; i < 48000; ++i)
+    {
+        float l = 0, r = 0;
+        engine.process (0.0f, 0.0f, limited, l, r);
+    }
+    check (engine.activeVoices() == 3, "limite de voces");
+
+    engine.reset();
+    auto clocked = basic (100.0f, 20.0f, 1.0f);
+    clocked.externalClock = true;
+    float l = 0, r = 0;
+    engine.process (0.0f, 0.0f, clocked, l, r);
+    check (engine.activeVoices() == 0, "sin trigger no hay grano");
+    clocked.trigger = true;
+    engine.process (0.0f, 0.0f, clocked, l, r);
+    check (engine.activeVoices() == 1, "con trigger nace un grano");
     return 0;
 }

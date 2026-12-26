@@ -34,6 +34,11 @@ void GrainEngine::reset()
         v.active = false;
     writePos = 0;
     spawnPhase = 1.0;   // el primer grano nace en la primera muestra
+    seed = 0x1234567u;
+    highPass.reset();
+    lowPass.reset();
+    lastHp = lastLp = -1.0f;
+    fbL = fbR = 0.0f;
 }
 
 int GrainEngine::activeVoices() const
@@ -42,31 +47,57 @@ int GrainEngine::activeVoices() const
                                             [] (const Voice& v) { return v.active; }));
 }
 
-void GrainEngine::spawn (float sizeMs, float ratio)
+float GrainEngine::random()
 {
+    seed ^= seed << 13;   // xorshift32: sin asignaciones ni estado oculto
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return static_cast<float> (seed >> 8) * (1.0f / 16777216.0f);
+}
+
+void GrainEngine::spawn (const GrainParams& p)
+{
+    if (activeVoices() >= std::min (p.voiceLimit, maxVoices))
+        return;
+
     for (auto& v : voices)
     {
         if (v.active)
             continue;
 
-        v.duration = std::max (2, static_cast<int> (sizeMs * 0.001 * sr));
-        v.ratio = ratio;
+        v.duration = std::max (2, static_cast<int> (p.sizeMs * 0.001 * sr));
         v.age = 0;
 
-        // Con ratio > 1 la lectura avanza mas rapido que la escritura y
-        // recorta (ratio - 1) * duracion muestras de distancia. Se empieza
-        // lo bastante atras para que nunca la alcance. El margen de 4 muestras
-        // cubre tambien la interpolacion.
-        const double lookback = std::max (1.0, static_cast<double> (ratio) - 1.0) * v.duration + 4.0;
+        float semis = p.pitch + p.pitchRandom * (2.0f * random() - 1.0f);
+        semis = std::clamp (quantise (semis, p.scale), -24.0f, 24.0f);
+        const double ratio = std::exp2 (semis / 12.0);
+        const bool backwards = random() < p.reverse;
+        v.step = backwards ? -ratio : ratio;
+
+        // Distancia a la cabeza de escritura:
+        //  - adelante: se acorta si ratio > 1, asi que se empieza mas atras
+        //  - reverse: crece (1 + ratio) por muestra
+        // Se limita para no salir nunca del buffer.
+        const double d = v.duration;
+        const double minimum = (backwards ? 0.0 : std::max (1.0, ratio - 1.0) * d) + 4.0;
+        const double growth = backwards ? (1.0 + ratio) * d : std::max (0.0, 1.0 - ratio) * d;
+        const double maximum = static_cast<double> (mask + 1) - growth - 8.0;
+        const double extra = (p.offsetMs + p.sprayMs * random()) * 0.001 * sr;
+        const double lookback = std::min (minimum + extra, maximum);
 
         v.readPos = static_cast<double> (writePos) - lookback;
         if (v.readPos < 0.0)
             v.readPos += static_cast<double> (mask + 1);
 
+        // Paneo de potencia constante, con ganancia 1 en el centro
+        const double angle = (p.spread * (2.0 * random() - 1.0) + 1.0) * 0.25 * 3.14159265358979323846;
+        v.gainL = static_cast<float> (1.4142135623730951 * std::cos (angle));
+        v.gainR = static_cast<float> (1.4142135623730951 * std::sin (angle));
+        v.taper = 1.0f - 0.9f * p.shape;
+
         v.active = true;
         return;
     }
-    // Sin voces libres: se omite el grano
 }
 
 float GrainEngine::read (const std::vector<float>& data, double pos) const
@@ -78,30 +109,46 @@ float GrainEngine::read (const std::vector<float>& data, double pos) const
     return a + frac * (b - a);
 }
 
-float GrainEngine::window (double phase) const
+float GrainEngine::window (double phase, double taper) const
 {
-    const double x = phase * tableSize;
+    // Distancia al borde mas cercano, medida en unidades de fundido
+    const double edge = std::min (phase, 1.0 - phase) / taper;
+    const double x = std::min (edge, 0.5) * tableSize;
     const auto i = std::min (static_cast<int> (x), tableSize - 1);
     const auto frac = static_cast<float> (x - i);
     const auto idx = static_cast<std::size_t> (i);
     return hann[idx] + frac * (hann[idx + 1] - hann[idx]);
 }
 
-void GrainEngine::process (float inL, float inR,
-                           float sizeMs, float density, float ratio,
+void GrainEngine::process (float inL, float inR, const GrainParams& p,
                            float& outL, float& outR)
 {
-    left[writePos] = inL;
-    right[writePos] = inR;
+    // Lazo: entrada + salida anterior filtrada (HP -> LP -> tanh).
+    // tanh acota lo que vuelve al buffer aunque el feedback sea alto.
+    if (p.feedbackHp != lastHp) { highPass.setHighPass (sr, p.feedbackHp); lastHp = p.feedbackHp; }
+    if (p.feedbackLp != lastLp) { lowPass.setLowPass (sr, p.feedbackLp);   lastLp = p.feedbackLp; }
 
-    // Disparo a intervalo regular. El acumulador admite intervalos
-    // fraccionarios y cambios de densidad sin saltos.
-    if (spawnPhase >= 1.0)
+    const float backL = std::tanh (lowPass.process (0, highPass.process (0, fbL)));
+    const float backR = std::tanh (lowPass.process (1, highPass.process (1, fbR)));
+    left[writePos] = inL + p.feedback * backL;
+    right[writePos] = inR + p.feedback * backR;
+
+    if (p.externalClock)
     {
-        spawnPhase -= std::floor (spawnPhase);
-        spawn (sizeMs, ratio);
+        if (p.trigger)
+            spawn (p);
+        spawnPhase = 1.0;   // al volver a modo libre dispara enseguida
     }
-    spawnPhase += density / sr;
+    else
+    {
+        // Intervalo regular con acumulador fraccionario
+        if (spawnPhase >= 1.0)
+        {
+            spawnPhase -= std::floor (spawnPhase);
+            spawn (p);
+        }
+        spawnPhase += p.density / sr;
+    }
 
     float sumL = 0.0f, sumR = 0.0f;
     const auto length = static_cast<double> (mask + 1);
@@ -111,24 +158,26 @@ void GrainEngine::process (float inL, float inR,
         if (! v.active)
             continue;
 
-        const float w = window (static_cast<double> (v.age) / v.duration);
-        sumL += w * read (left, v.readPos);
-        sumR += w * read (right, v.readPos);
+        const float w = window (static_cast<double> (v.age) / v.duration, v.taper);
+        sumL += w * v.gainL * read (left, v.readPos);
+        sumR += w * v.gainR * read (right, v.readPos);
 
-        v.readPos += v.ratio;
+        v.readPos += v.step;
         if (v.readPos >= length)
             v.readPos -= length;
+        else if (v.readPos < 0.0)
+            v.readPos += length;
 
         if (++v.age >= v.duration)
             v.active = false;
     }
 
     // Compensacion 1/sqrt(N), con N = solapamiento esperado
-    const float overlap = density * sizeMs * 0.001f;
+    const float overlap = std::min (p.density * p.sizeMs * 0.001f, static_cast<float> (p.voiceLimit));
     const float gain = 1.0f / std::sqrt (std::max (1.0f, overlap));
 
-    outL = sumL * gain;
-    outR = sumR * gain;
+    outL = fbL = sumL * gain;
+    outR = fbR = sumR * gain;
 
     writePos = (writePos + 1) & mask;
 }

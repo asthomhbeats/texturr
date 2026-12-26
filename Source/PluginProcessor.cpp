@@ -15,22 +15,37 @@ TexturrProcessor::TexturrProcessor()
     cutoffValue  = apvts.getRawParameterValue (p::cutoff);
     driveValue   = apvts.getRawParameterValue (p::drive);
     mixValue     = apvts.getRawParameterValue (p::mix);
+    syncValue        = apvts.getRawParameterValue (p::sync);
+    scaleValue       = apvts.getRawParameterValue (p::scale);
+    voicesValue      = apvts.getRawParameterValue (p::voices);
+    pitchRandomValue = apvts.getRawParameterValue (p::pitchRandom);
+    sprayValue       = apvts.getRawParameterValue (p::spray);
+    offsetValue      = apvts.getRawParameterValue (p::offset);
+    reverseValue     = apvts.getRawParameterValue (p::reverse);
+    spreadValue      = apvts.getRawParameterValue (p::spread);
+    shapeValue       = apvts.getRawParameterValue (p::shape);
+    feedbackValue    = apvts.getRawParameterValue (p::feedback);
+    feedbackHpValue  = apvts.getRawParameterValue (p::feedbackHp);
+    feedbackLpValue  = apvts.getRawParameterValue (p::feedbackLp);
 }
 
 void TexturrProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.prepare (sampleRate);
 
-    for (auto* s : { &size, &density, &pitch, &drive, &mix })
+    for (auto* s : { &size, &density, &pitch, &drive, &mix, &pitchRandom,
+                     &spray, &offset, &reverse, &spread, &shape, &feedback })
         s->reset (sampleRate, 0.02);
-    cutoff.reset (sampleRate, 0.02);
+    for (auto* s : { &cutoff, &feedbackHp, &feedbackLp })
+        s->reset (sampleRate, 0.02);
 
-    size.setCurrentAndTargetValue (sizeValue->load());
-    density.setCurrentAndTargetValue (densityValue->load());
-    pitch.setCurrentAndTargetValue (pitchValue->load());
-    cutoff.setCurrentAndTargetValue (cutoffValue->load());
-    drive.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (driveValue->load()));
-    mix.setCurrentAndTargetValue (mixValue->load());
+    // Arranca en los valores actuales, sin rampa desde cero
+    updateTargets();
+    for (auto* s : { &size, &density, &pitch, &drive, &mix, &pitchRandom,
+                     &spray, &offset, &reverse, &spread, &shape, &feedback })
+        s->setCurrentAndTargetValue (s->getTargetValue());
+    for (auto* s : { &cutoff, &feedbackHp, &feedbackLp })
+        s->setCurrentAndTargetValue (s->getTargetValue());
 
     reset();
 }
@@ -57,6 +72,15 @@ void TexturrProcessor::updateTargets()
     cutoff.setTargetValue (cutoffValue->load());
     drive.setTargetValue (juce::Decibels::decibelsToGain (driveValue->load()));
     mix.setTargetValue (mixValue->load());
+    pitchRandom.setTargetValue (pitchRandomValue->load());
+    spray.setTargetValue (sprayValue->load());
+    offset.setTargetValue (offsetValue->load());
+    reverse.setTargetValue (reverseValue->load());
+    spread.setTargetValue (spreadValue->load());
+    shape.setTargetValue (shapeValue->load());
+    feedback.setTargetValue (feedbackValue->load());
+    feedbackHp.setTargetValue (feedbackHpValue->load());
+    feedbackLp.setTargetValue (feedbackLpValue->load());
 }
 
 void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -72,21 +96,67 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     auto* left = buffer.getWritePointer (0);
     auto* right = channels > 1 ? buffer.getWritePointer (1) : nullptr;
 
+    // Sincronia: tempo del host y, si esta reproduciendo, su rejilla
+    const float beats = p::syncBeats[juce::jlimit (0, 6, juce::roundToInt (syncValue->load()))];
+    double bpm = 120.0, ppq = 0.0;
+    bool onGrid = false;
+    if (auto* host = getPlayHead())
+        if (auto position = host->getPosition())
+        {
+            if (auto hostBpm = position->getBpm())
+                bpm = *hostBpm;
+            if (auto hostPpq = position->getPpqPosition(); hostPpq && position->getIsPlaying())
+            {
+                ppq = *hostPpq;
+                onGrid = beats > 0.0f;
+            }
+        }
+    const double ppqPerSample = bpm / (60.0 * getSampleRate());
+
+    texturr::GrainParams grain;
+    grain.scale = static_cast<texturr::Scale> (juce::roundToInt (scaleValue->load()));
+    grain.voiceLimit = juce::roundToInt (voicesValue->load());
+    grain.externalClock = onGrid;
+
     for (int i = 0; i < buffer.getNumSamples(); ++i)
     {
         const float dryL = left[i];
         const float dryR = right != nullptr ? right[i] : dryL;
 
-        const float ratio = std::exp2 (pitch.getNextValue() / 12.0f);
+        grain.sizeMs      = size.getNextValue();
+        grain.density     = density.getNextValue();
+        grain.pitch       = pitch.getNextValue();
+        grain.pitchRandom = pitchRandom.getNextValue();
+        grain.sprayMs     = spray.getNextValue();
+        grain.offsetMs    = offset.getNextValue();
+        grain.reverse     = reverse.getNextValue();
+        grain.spread      = spread.getNextValue();
+        grain.shape       = shape.getNextValue();
+        grain.feedback    = feedback.getNextValue();
+        grain.feedbackHp  = feedbackHp.getNextValue();
+        grain.feedbackLp  = feedbackLp.getNextValue();
+        if (right == nullptr)
+            grain.spread = 0.0f;   // en mono el paneo solo quitaria nivel
+
+        if (beats > 0.0f)
+        {
+            // Con sync, Density la marca la division (afecta a la ganancia)
+            grain.density = juce::jlimit (1.0f, 100.0f, static_cast<float> (bpm / 60.0) / beats);
+            if (onGrid)
+            {
+                const double now = ppq + i * ppqPerSample;
+                grain.trigger = std::floor (now / beats) != std::floor ((now - ppqPerSample) / beats);
+            }
+        }
 
         float wetL = 0.0f, wetR = 0.0f;
-        engine.process (dryL, dryR, size.getNextValue(), density.getNextValue(), ratio, wetL, wetR);
+        engine.process (dryL, dryR, grain, wetL, wetR);
 
         // Coeficientes cada 16 muestras: el cutoff ya va suavizado
         const float hz = cutoff.getNextValue();
         if (coefficientCountdown-- <= 0)
         {
-            lowPass.setCutoff (getSampleRate(), hz);
+            lowPass.setLowPass (getSampleRate(), hz);
             coefficientCountdown = 15;
         }
 

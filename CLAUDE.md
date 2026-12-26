@@ -5,10 +5,12 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 
 ## Fases (esperar confirmacion al final de cada una)
 1. Motor granular minimo: Size, Density, Pitch, Mix, LP, tanh.
+1.5. Completar Modulo A: spray, offset, sync, escala, reverse, spread, shape, voices,
+     feedback con HP/LP.
 2. Secuenciador de 16 pasos sincronizado, 2 LFO, seguidor de envolvente, matriz de modulacion.
 3. UI pastel: fondo #f4f1ec, lavanda #c4bae3, salvia #9fc2c7, acento #e1ca46,
    sin sombras, XY circular, buen contraste en textos y bordes.
-4. (Opcional) 2-3 slots de efectos (Delay / Reverb / Bitcrush).
+4. 2-3 slots de efectos (Delay / Reverb / Bitcrush).
 
 ## Reglas
 - Hilo de audio: sin asignaciones, locks ni E/S.
@@ -23,3 +25,7 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 - Disparo de granos a intervalo regular.
 - Pitch alto: se empieza a leer mas atras (no se acorta el grano).
 - Ganancia por solapamiento: 1/sqrt(N).
+- Fase 1.5 antes que la 2 (primero el sonido).
+- La escala cuantiza el intervalo desde la nota original; no detecta tonalidad.
+- Feedback: salida del motor -> HP -> LP -> tanh -> buffer, maximo 0.95.
+- Sync alinea los granos a la rejilla del host mientras reproduce.

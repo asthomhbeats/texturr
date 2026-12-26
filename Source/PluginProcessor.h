@@ -24,7 +24,7 @@ public:
     const juce::String getName() const override { return "texturr"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 2.0; }
+    double getTailLengthSeconds() const override { return 10.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -50,10 +50,24 @@ private:
     using Linear = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>;
     using Multiplicative = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative>;
     Linear size, density, pitch, drive, mix;
-    Multiplicative cutoff;
+    Multiplicative cutoff, feedbackHp, feedbackLp;
+    Linear pitchRandom, spray, offset, reverse, spread, shape, feedback;
+
+    std::atomic<float>* syncValue;
+    std::atomic<float>* scaleValue;
+    std::atomic<float>* voicesValue;
+    std::atomic<float>* pitchRandomValue;
+    std::atomic<float>* sprayValue;
+    std::atomic<float>* offsetValue;
+    std::atomic<float>* reverseValue;
+    std::atomic<float>* spreadValue;
+    std::atomic<float>* shapeValue;
+    std::atomic<float>* feedbackValue;
+    std::atomic<float>* feedbackHpValue;
+    std::atomic<float>* feedbackLpValue;
 
     texturr::GrainEngine engine;
-    texturr::LowPass lowPass;
+    texturr::Biquad lowPass;
     int coefficientCountdown = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TexturrProcessor)

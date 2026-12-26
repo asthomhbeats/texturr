@@ -1,4 +1,4 @@
-// Paso bajo de 12 dB/oct (formulas RBJ), forma directa I, estado propio.
+// Biquad paso bajo / paso alto de 12 dB/oct (formulas RBJ), forma directa I, estado propio.
 #pragma once
 
 #include <algorithm>
@@ -8,12 +8,16 @@
 namespace texturr
 {
 
-class LowPass
+class Biquad
 {
 public:
     void reset() { state = {}; }
 
-    void setCutoff (double sampleRate, double hz)
+    void setLowPass (double sampleRate, double hz)  { set (sampleRate, hz, false); }
+    void setHighPass (double sampleRate, double hz) { set (sampleRate, hz, true); }
+
+private:
+    void set (double sampleRate, double hz, bool high)
     {
         const double f = std::min (hz, 0.45 * sampleRate);   // lejos de Nyquist
         const double w = 2.0 * 3.14159265358979323846 * f / sampleRate;
@@ -21,13 +25,15 @@ public:
         const double c = std::cos (w);
         const double a0 = 1.0 + alpha;
 
-        b0 = static_cast<float> ((1.0 - c) * 0.5 / a0);
-        b1 = static_cast<float> ((1.0 - c) / a0);
+        const double k = high ? 1.0 + c : 1.0 - c;
+        b0 = static_cast<float> (k * 0.5 / a0);
+        b1 = static_cast<float> ((high ? -k : k) / a0);
         b2 = b0;
         a1 = static_cast<float> (-2.0 * c / a0);
         a2 = static_cast<float> ((1.0 - alpha) / a0);
     }
 
+public:
     float process (int channel, float x)
     {
         auto& s = state[static_cast<std::size_t> (channel)];
