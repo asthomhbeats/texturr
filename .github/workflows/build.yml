@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: Windows }
-          - { os: macos-15, name: Mac }
+          - { os: macos-15-intel, name: Mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -29,6 +29,14 @@ jobs:
       - name: Firmar (Mac, firma ad-hoc)
         if: runner.os == 'macOS'
         run: codesign --force --deep --sign - build/texturr_artefacts/Release/VST3/texturr.vst3
+
+      - name: Comprobar Intel y macOS 10.15
+        if: runner.os == 'macOS'
+        run: |
+          BIN=build/texturr_artefacts/Release/VST3/texturr.vst3/Contents/MacOS/texturr
+          lipo "$BIN" -verify_arch x86_64 arm64
+          otool -arch x86_64 -l "$BIN" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX"
+          otool -arch x86_64 -l "$BIN" | grep -qE "(minos|version) 10\.15"
 
       - name: Empaquetar
         shell: bash
