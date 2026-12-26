@@ -1,4 +1,5 @@
 // Herramienta de desarrollo: procesa audio y guarda una captura de la interfaz.
+#include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "Presets.h"
 
@@ -83,14 +84,44 @@ int main (int argc, char** argv)
         wav.deleteFile();
     }
 
+    {
+        processor.applyPreset (1);
+        auto* size = processor.apvts.getRawParameterValue ("a_size");
+        const float before = size->load();
+        float worst = 0.0f;
+        for (int round = 0; round < 25; ++round)
+        {
+            processor.randomise();
+            for (int block = 0; block < 200; ++block)
+            {
+                for (int i = 0; i < 512; ++i)
+                    buffer.setSample (0, i, 0.4f * std::sin (i * 0.11f));
+                buffer.copyFrom (1, 0, buffer, 0, 0, 512);
+                processor.processBlock (buffer, midi);
+                worst = std::max (worst, buffer.getMagnitude (0, 512));
+                ok = ok && std::isfinite (buffer.getSample (0, 0));
+            }
+        }
+        while (processor.canUndo())
+            processor.undoRandomise();
+        ok = ok && worst < 4.0f && std::abs (size->load() - before) < 0.01f;
+        std::printf ("azar x25 pico %.2f, deshacer: %s\n", worst, ok ? "ok" : "FALLA");
+    }
+
     processor.applyPreset (argc > 2 ? juce::String (argv[2]).getIntValue() : 3);
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
-    for (int frame = 0; frame < 20; ++frame)
+    if (argc > 3)
+        static_cast<TexturrEditor*> (editor.get())->showPage (juce::String (argv[3]).getIntValue());
+    for (int frame = 0; frame < 60; ++frame)
     {
         for (int block = 0; block < 3; ++block)
         {
             for (int i = 0; i < 512; ++i)
-                buffer.setSample (0, i, 0.5f * std::sin (i * 0.05f) * (frame % 7) / 7.0f);
+                {
+                    const double t = ((frame * 3 + block) * 512 + i) / 48000.0;
+                    buffer.setSample (0, i, static_cast<float> (0.7 * std::sin (t * 1300.0)
+                                      * std::exp (-5.0 * std::fmod (t, 0.43)) + 0.08 * std::sin (t * 517.0)));
+                }
             buffer.copyFrom (1, 0, buffer, 0, 0, 512);
             processor.processBlock (buffer, midi);
         }

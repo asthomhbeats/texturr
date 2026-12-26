@@ -50,11 +50,12 @@ struct Choice : juce::Component
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
 };
 
-// Disco: horizontal = retardo, vertical = tono. Cada punto es un grano.
-class Disc : public juce::Component
+// Escenario: la onda de los ultimos 5 s (derecha = ahora) con cada grano
+// como una capsula. Posicion = de donde nace, largo = duracion, altura = tono.
+class Stage : public juce::Component
 {
 public:
-    explicit Disc (TexturrProcessor& p) : processor (p) {}
+    explicit Stage (TexturrProcessor& p) : processor (p) {}
 
     void select (int newLayer) { selected = newLayer; repaint(); }
     void advance (float seconds);
@@ -66,26 +67,17 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
 
 private:
-    struct Dot { int layer; float back, semitones, seconds, age; };
-    static constexpr float maxBack = 3.0f;   // segundos en el borde derecho
+    struct Grain { int layer; float back, semitones, seconds, age; };
+    static constexpr float span = 0.01f * TexturrProcessor::scopeSize;   // segundos visibles
 
-    juce::Point<float> toDisc (float x01, float y01) const;   // cuadrado -> circulo
-    juce::Point<float> fromDisc (juce::Point<float>) const;
-    float radius() const { return 0.5f * static_cast<float> (juce::jmin (getWidth(), getHeight())) - 13.0f; }
+    float xFor (float secondsAgo) const { return (getWidth() - 12.0f) - secondsAgo / span * (getWidth() - 24.0f); }
+    float yFor (float semitones) const  { return getHeight() * 0.5f - semitones / 24.0f * (getHeight() * 0.5f - 22.0f); }
+    float read (const juce::String& id) const { return processor.apvts.getRawParameterValue (id)->load(); }
     juce::RangedAudioParameter* parameter (const char* name) const;
 
     TexturrProcessor& processor;
-    std::deque<Dot> dots;
+    std::deque<Grain> grains;
     int selected = 0;
-};
-
-class Scope : public juce::Component
-{
-public:
-    explicit Scope (TexturrProcessor& p) : processor (p) {}
-    void paint (juce::Graphics&) override;
-private:
-    TexturrProcessor& processor;
 };
 } // namespace texturr::ui
 
@@ -103,8 +95,15 @@ public:
     void filesDropped (const juce::StringArray&, int, int) override;
 
 private:
+    enum Page { layerA, layerB, layerC, effects, modulation, numPages };
+
+public:
+    void showPage (int);
+
+private:
     void timerCallback() override;
-    void selectLayer (int);
+    void attachLayer (int);
+    void updateVisibility();
     void chooseFile (const juce::String& title, const juce::String& pattern, bool save,
                      std::function<void (const juce::File&)>);
     void refreshHeader();
@@ -114,19 +113,23 @@ private:
 
     juce::ComboBox presetBox;
     juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, open { "Open" },
+                     random { "Random" }, undo { "Undo" },
                      loadAudio { "Load audio" }, liveInput { "Live" }, freeze { "Freeze" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> freezeAttachment;
 
-    texturr::ui::Disc disc;
-    texturr::ui::Scope scope;
+    texturr::ui::Stage stage;
 
-    std::array<juce::TextButton, 3> tabs;
-    juce::ToggleButton layerOn { "Layer on" };
+    std::array<juce::TextButton, numPages> tabs;
+    juce::ToggleButton layerOn { "Layer on" }, more { "More controls" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> layerOnAttachment;
     std::array<texturr::ui::Knob, texturr::params::numCont> knobs;
     texturr::ui::Knob voices;
-    texturr::ui::Choice sync, scale, filter, slope;
-    int selected = 0;
+    texturr::ui::Choice move, sync, scale, filter, slope;
+
+    std::array<texturr::ui::Knob, texturr::params::numFx> fxKnobs;
+    texturr::ui::Choice delayStyle, delaySync, reverbMode, reverbColour;
+    juce::ToggleButton delayOn { "Delay" }, reverbOn { "Reverb" }, pingPong { "Ping-pong" };
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 3> fxButtons;
 
     struct ModPanel
     {
@@ -140,6 +143,7 @@ private:
     texturr::ui::Knob driveKnob, mixKnob, outputKnob;
 
     std::unique_ptr<juce::FileChooser> chooser;
+    int page = layerA, layer = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TexturrEditor)
 };

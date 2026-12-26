@@ -33,6 +33,7 @@ void GrainEngine::reset()
     for (auto& v : voices)
         v.active = false;
     writePos = 0;
+    nextSpawn = 1.0;
     spawnPhase = 1.0;   // el primer grano nace en la primera muestra
     seed = startSeed;
     highPass.reset();
@@ -149,9 +150,12 @@ void GrainEngine::process (float inL, float inR, const GrainParams& p,
     else
     {
         // Intervalo regular con acumulador fraccionario
-        if (spawnPhase >= 1.0)
+        if (spawnPhase >= nextSpawn)
         {
+            spawnPhase -= nextSpawn;
             spawnPhase -= std::floor (spawnPhase);
+            // La media sigue siendo 1, asi que la densidad no cambia
+            nextSpawn = p.jitter > 0.0f ? 1.0 + 0.9 * p.jitter * (2.0 * random() - 1.0) : 1.0;
             spawn (p);
         }
         spawnPhase += p.density / sr;

@@ -11,7 +11,7 @@ inline constexpr int numRoutes = 2;    // destinos por modulador
 
 // Parametros continuos de cada capa (ID = prefijo "a_", "b_", "c_" + nombre)
 enum Cont { size, density, shape, offset, spray, reverse, pitch, pitchRandom, spread,
-            feedback, feedbackHp, feedbackLp, cutoff, reso, level, numCont };
+            feedback, feedbackHp, feedbackLp, cutoff, reso, level, jitter, speed, range, numCont };
 
 struct ContInfo { const char* id; const char* name; float lo, hi, centre, def; const char* unit; };
 
@@ -31,6 +31,9 @@ inline constexpr ContInfo cont[numCont] = {
     { "cutoff",      "Cutoff",    40.0f,  20000.0f, 1000.0f, 14000.0f, "Hz"  },
     { "reso",        "Reso",      0.5f,   8.0f,     2.0f,    0.71f,    ""    },
     { "level",       "Level",     -48.0f, 12.0f,    -9.0f,   0.0f,     "dB"  },
+    { "jitter",      "Jitter",    0.0f,   1.0f,     0.5f,    0.25f,    ""    },
+    { "speed",       "Speed",     0.05f,  4.0f,     0.8f,    0.5f,     "x"   },
+    { "range",       "Range",     0.0f,   3000.0f,  900.0f,  1200.0f,  "ms"  },
 };
 
 inline juce::String layerId (int layer, const char* name)
@@ -49,6 +52,28 @@ inline juce::StringArray scaleNames() { return { "Free", "Chromatic", "Major", "
 inline juce::StringArray filterNames(){ return { "LP", "HP", "BP" }; }
 inline juce::StringArray slopeNames() { return { "12 dB", "24 dB" }; }
 inline juce::StringArray waveNames()  { return { "Sine", "Triangle", "Square" }; }
+
+inline juce::StringArray moveNames()   { return { "Still", "Forward", "Backward", "Wander" }; }
+inline juce::StringArray styleNames()  { return { "Clean", "Tape", "Analog" }; }
+inline juce::StringArray modeNames()   { return { "Room", "Plate", "Hall" }; }
+inline juce::StringArray colourNames() { return { "Bright", "Dark", "Vintage" }; }
+inline juce::StringArray delayNames()  { return { "Free", "1/4", "1/8.", "1/8", "1/8T", "1/16" }; }
+inline constexpr float delayBeats[] = { 0.0f, 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f };
+
+// Parametros continuos de los efectos, en este orden
+enum Fx { dlTime, dlFeedback, dlTone, dlWow, dlMix, rvDecay, rvSize, rvPredelay, rvMod, rvMix, numFx };
+inline constexpr ContInfo fx[numFx] = {
+    { "dl_time",     "Time",     20.0f,  2000.0f,  350.0f,  350.0f,  "ms" },
+    { "dl_feedback", "Feedback", 0.0f,   0.95f,    0.475f,  0.4f,    ""   },
+    { "dl_tone",     "Tone",     500.0f, 18000.0f, 4000.0f, 6000.0f, "Hz" },
+    { "dl_wow",      "Wow",      0.0f,   1.0f,     0.5f,    0.2f,    ""   },
+    { "dl_mix",      "Mix",      0.0f,   1.0f,     0.5f,    0.35f,   ""   },
+    { "rv_decay",    "Decay",    0.2f,   20.0f,    3.0f,    3.0f,    "s"  },
+    { "rv_size",     "Size",     0.0f,   1.0f,     0.5f,    0.5f,    ""   },
+    { "rv_predelay", "Predelay", 0.0f,   250.0f,   60.0f,   20.0f,   "ms" },
+    { "rv_mod",      "Mod",      0.0f,   1.0f,     0.5f,    0.3f,    ""   },
+    { "rv_mix",      "Mix",      0.0f,   1.0f,     0.5f,    0.35f,   ""   },
+};
 
 enum Dest { none, destPitch, destSize, destDensity, destOffset, destSpray, destCutoff, destLevel, destFeedback };
 inline juce::StringArray destNames()
@@ -97,6 +122,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         choice (layerId (l, "scale"), tag + "Scale", scaleNames(), 0);
         choice (layerId (l, "filter"), tag + "Filter", filterNames(), 0);
         choice (layerId (l, "slope"), tag + "Slope", slopeNames(), 0);
+        choice (layerId (l, "move"), tag + "Move", moveNames(), 0);
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { layerId (l, "voices"), 1 }, tag + "Voices", 1, 64, 64));
     }
@@ -119,6 +145,17 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
             choice (modId (m, "layer" + n), tag + "Layer", targetNames(), 3);
             number (modId (m, "amount" + n), tag + "Amount", -1.0f, 1.0f, 0.0f, 0.0f, "");
         }
+
+    for (int i = 0; i < numFx; ++i)
+        number (fx[i].id, juce::String (i < rvDecay ? "Delay " : "Reverb ") + fx[i].name,
+                fx[i].lo, fx[i].hi, fx[i].centre, fx[i].def, fx[i].unit);
+    toggle ("dl_on", "Delay On", false);
+    choice ("dl_style", "Delay Style", styleNames(), 1);
+    choice ("dl_sync", "Delay Sync", delayNames(), 0);
+    toggle ("dl_pingpong", "Delay PingPong", true);
+    toggle ("rv_on", "Reverb On", false);
+    choice ("rv_mode", "Reverb Mode", modeNames(), 2);
+    choice ("rv_colour", "Reverb Colour", colourNames(), 2);
 
     toggle ("freeze", "Freeze", false);
     number ("drive", "Drive", 0.0f, 24.0f, 12.0f, 0.0f, "dB");

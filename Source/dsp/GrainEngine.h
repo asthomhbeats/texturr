@@ -29,6 +29,7 @@ struct GrainParams
     float feedback    = 0.0f;    // 0..0.95
     float feedbackHp  = 80.0f;   // Hz
     float feedbackLp  = 8000.0f; // Hz
+    float jitter        = 0.0f;      // 0 = intervalos exactos, 1 = muy sueltos
     bool  freeze        = false;     // deja de grabar el buffer
     bool  externalClock = false; // true: los granos nacen solo con trigger
     bool  trigger       = false;
@@ -86,6 +87,7 @@ private:
     std::size_t writePos = 0;
     double sr = 44100.0;
     double spawnPhase = 1.0;
+    double nextSpawn = 1.0;
     unsigned startSeed = 0x1234567u;
     unsigned seed = 0x1234567u;
     unsigned spawns = 0;

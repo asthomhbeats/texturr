@@ -4,12 +4,12 @@ Plugin VST3 de efectos granulares: 3 capas, freeze, filtros por capa, 4 modulado
 carga de audio y presets.
 
 ## Uso rapido
-- **Disco:** arrastra el circulo de la capa elegida. Horizontal = retardo, vertical = tono.
-- **Layer A/B/C:** elige la capa que editas; "Layer on" la activa.
-- **Freeze:** deja de grabar y juega con lo que ya esta en el buffer.
-- **Load audio** (o arrastrar un archivo): lo usa en bucle como entrada. **Live** vuelve a la entrada.
-- **Moduladores:** elige destino, capa y cantidad. Doble clic en cualquier control lo restablece.
-- **Save / Open:** presets propios en archivos `.texturr`.
+- **Onda:** arrastra sobre ella para elegir de donde nacen los granos (izquierda = mas antiguo) y su tono.
+- **Move / Speed / Range:** la posicion avanza, retrocede o vaga sola.
+- **Jitter:** disparo de exacto (0) a muy suelto (1).
+- **Layer A/B/C, Effects, Modulation:** paginas. "More controls" muestra el resto.
+- **Random / Undo:** variaciones al azar y vuelta atras.
+- **Freeze, Load audio, Live, Save, Open.** Doble clic en un control lo restablece.
 
 ## Descargar
 En GitHub: Actions → la ultima ejecucion de "Compilar texturr" → Artifacts.

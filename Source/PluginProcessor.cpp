@@ -22,6 +22,7 @@ TexturrProcessor::TexturrProcessor()
         layer.filterType = raw (p::layerId (l, "filter"));
         layer.slope      = raw (p::layerId (l, "slope"));
         layer.voices     = raw (p::layerId (l, "voices"));
+        layer.move       = raw (p::layerId (l, "move"));
         layer.engine.setSeed (0x1234567u + 7919u * static_cast<unsigned> (l));
     }
 
@@ -34,6 +35,12 @@ TexturrProcessor::TexturrProcessor()
             route.target = raw (p::modId (m, "layer" + n));
             route.amount = raw (p::modId (m, "amount" + n));
         }
+
+    for (int i = 0; i < p::numFx; ++i)
+        fxRaw[static_cast<size_t> (i)] = raw (p::fx[i].id);
+    delayOn = raw ("dl_on");     delayStyle = raw ("dl_style");  delaySync = raw ("dl_sync");
+    delayPingPong = raw ("dl_pingpong");
+    reverbOn = raw ("rv_on");    reverbMode = raw ("rv_mode");   reverbColour = raw ("rv_colour");
 
     lfoWave = raw ("m1_wave");     lfoSync = raw ("m1_sync");       lfoRate = raw ("m1_rate");
     envAttack = raw ("m2_attack"); envRelease = raw ("m2_release");
@@ -62,6 +69,12 @@ void TexturrProcessor::prepareToPlay (double sampleRate, int)
     for (auto& mod : routes)
         for (auto& route : mod)
             start (route.smooth);
+    delay.prepare (sampleRate);
+    reverb.prepare (sampleRate);
+    for (auto& s : fxSmooth)
+        start (s);
+    start (delayGate);
+    start (reverbGate);
     start (drive);
     start (mix);
     start (output);
@@ -77,6 +90,14 @@ void TexturrProcessor::reset()
         layer.seenSpawns = layer.engine.spawnCount();
         for (auto& f : layer.filter)
             f.reset();
+    }
+    delay.reset();
+    reverb.reset();
+    for (size_t l = 0; l < layers.size(); ++l)
+    {
+        layers[l].scan = 0.0;
+        layers[l].wander = {};
+        layers[l].wander.seed += 977u * static_cast<unsigned> (l);
     }
     lfo = {};
     follower = {};
@@ -101,6 +122,10 @@ void TexturrProcessor::updateTargets()
             layer.smooth[c].setTargetValue (layer.raw[c]->load());
         layer.gate.setTargetValue (layer.on->load() > 0.5f ? 1.0f : 0.0f);
     }
+    for (size_t i = 0; i < fxSmooth.size(); ++i)
+        fxSmooth[i].setTargetValue (fxRaw[i]->load());
+    delayGate.setTargetValue (delayOn->load() > 0.5f ? 1.0f : 0.0f);
+    reverbGate.setTargetValue (reverbOn->load() > 0.5f ? 1.0f : 0.0f);
     for (auto& mod : routes)
         for (auto& route : mod)
             route.smooth.setTargetValue (route.amount->load());
@@ -139,7 +164,21 @@ void TexturrProcessor::updateControl (Layer& layer, const std::array<float, p::n
     for (int c = 0; c < p::numCont; ++c)
         v[static_cast<size_t> (c)] = juce::jlimit (p::cont[c].lo, p::cont[c].hi, v[static_cast<size_t> (c)]);
 
+    // Movimiento: un recorrido que se suma al Offset
+    const int move = juce::roundToInt (layer.move->load());
+    const double seconds = 16.0 / getSampleRate();
+    const double advance = v[p::speed] * seconds / juce::jmax (0.05, 0.001 * v[p::range]);
+    if (move == 1)      layer.scan -= advance;        // hacia el presente
+    else if (move == 2) layer.scan += advance;        // hacia el pasado
+    else if (move == 3) layer.scan = 0.5 + 0.5 * layer.wander.next (2.0 * advance, 0.45f, seconds);
+    else                layer.scan = 0.0;
+    if (move == 1 || move == 2)
+        layer.scan -= std::floor (layer.scan);
+    if (move != 0)
+        v[p::offset] += v[p::range] * static_cast<float> (layer.scan);
+
     auto& g = layer.grain;
+    g.jitter = v[p::jitter];
     g.sizeMs = v[p::size];             g.density = v[p::density];       g.shape = v[p::shape];
     g.offsetMs = v[p::offset];         g.sprayMs = v[p::spray];         g.reverse = v[p::reverse];
     g.pitch = v[p::pitch];             g.pitchRandom = v[p::pitchRandom];
@@ -312,6 +351,8 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         wetL = texturr::saturate (wetL, d);
         wetR = texturr::saturate (wetR, d);
 
+        processEffects (wetL, wetR, bpm);
+
         const float m = mix.getNextValue();
         const float out = output.getNextValue();
         left[i] = out * (dryL + m * (wetL - dryL));
@@ -319,7 +360,7 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             right[i] = out * (dryR + m * (wetR - dryR));
 
         scopePeak = juce::jmax (scopePeak, std::abs (dryL), std::abs (dryR));
-        if (++scopeCount >= static_cast<int> (sr * 0.02) && ! frozen)
+        if (++scopeCount >= static_cast<int> (sr * 0.01) && ! frozen)
         {
             const int w = scopeWrite.load();
             scope[static_cast<size_t> (w)].store (scopePeak);
@@ -330,6 +371,102 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
 
     sampleInUse.store (nullptr);
+}
+
+// Delay y despues reverb, sobre la suma de las capas
+void TexturrProcessor::processEffects (float& left, float& right, double bpm)
+{
+    std::array<float, p::numFx> v {};
+    for (size_t i = 0; i < v.size(); ++i)
+        v[i] = fxSmooth[i].getNextValue();
+
+    texturr::DelayParams d;
+    const float beats = p::delayBeats[juce::jlimit (0, 5, juce::roundToInt (delaySync->load()))];
+    d.timeMs = beats > 0.0f ? static_cast<float> (60000.0 * beats / bpm) : v[p::dlTime];
+    d.feedback = v[p::dlFeedback];
+    d.toneHz = v[p::dlTone];
+    d.wow = v[p::dlWow];
+    d.style = juce::roundToInt (delayStyle->load());
+    d.pingPong = delayPingPong->load() > 0.5f;
+
+    const float dg = delayGate.getNextValue();
+    float echoL = 0.0f, echoR = 0.0f;
+    delay.process (left * dg, right * dg, d, echoL, echoR);
+    left += v[p::dlMix] * echoL;     // al apagar, las colas terminan solas
+    right += v[p::dlMix] * echoR;
+
+    texturr::ReverbParams r;
+    r.decaySeconds = v[p::rvDecay];
+    r.size = v[p::rvSize];
+    r.predelayMs = v[p::rvPredelay];
+    r.modulation = v[p::rvMod];
+    r.mode = juce::roundToInt (reverbMode->load());
+    r.colour = juce::roundToInt (reverbColour->load());
+
+    const float rg = reverbGate.getNextValue();
+    float wetL = 0.0f, wetR = 0.0f;
+    reverb.process (left * rg, right * rg, r, wetL, wetR);
+    const float amount = v[p::rvMix] * rg;
+    left += amount * (wetL - left);
+    right += amount * (wetR - right);
+}
+
+void TexturrProcessor::randomise()
+{
+    history.push_back (apvts.copyState().createCopy());
+    if (history.size() > 30)
+        history.erase (history.begin());
+
+    auto set = [this] (const juce::String& id, float value)
+    {
+        if (auto* parameter = apvts.getParameter (id))
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    };
+    auto between = [this] (float lo, float hi) { return lo + (hi - lo) * dice.nextFloat(); };
+    auto oneOf = [this] (std::initializer_list<float> items)
+    {
+        return *(items.begin() + dice.nextInt (static_cast<int> (items.size())));
+    };
+
+    for (int l = 0; l < p::numLayers; ++l)
+    {
+        auto id = [l] (const char* name) { return p::layerId (l, name); };
+        set (id ("on"), l == 0 || dice.nextFloat() < 0.45f ? 1.0f : 0.0f);
+        set (id ("size"), 30.0f * std::pow (13.0f, dice.nextFloat()));
+        set (id ("density"), between (6.0f, 40.0f));
+        set (id ("jitter"), between (0.0f, 0.8f));
+        set (id ("pitch"), oneOf ({ -12.0f, -5.0f, 0.0f, 0.0f, 0.0f, 7.0f, 12.0f }));
+        set (id ("pitchRandom"), oneOf ({ 0.0f, 0.0f, 0.0f, 7.0f, 12.0f }));
+        set (id ("scale"), oneOf ({ 4.0f, 5.0f }));
+        set (id ("offset"), between (0.0f, 500.0f));
+        set (id ("spray"), between (0.0f, 450.0f));
+        set (id ("reverse"), oneOf ({ 0.0f, 0.0f, 0.25f, 0.6f }));
+        set (id ("shape"), between (0.0f, 0.8f));
+        set (id ("sync"), oneOf ({ 0.0f, 0.0f, 0.0f, 2.0f, 4.0f }));
+        set (id ("move"), static_cast<float> (dice.nextInt (4)));
+        set (id ("speed"), between (0.2f, 1.6f));
+        set (id ("range"), between (200.0f, 2000.0f));
+        set (id ("feedback"), between (0.0f, 0.55f));
+        set (id ("cutoff"), 1200.0f * std::pow (13.0f, dice.nextFloat()));
+        set (id ("level"), l == 0 ? 0.0f : between (-10.0f, -3.0f));
+    }
+    set ("dl_on", dice.nextFloat() < 0.5f ? 1.0f : 0.0f);
+    set ("dl_sync", static_cast<float> (1 + dice.nextInt (4)));
+    set ("dl_feedback", between (0.25f, 0.65f));
+    set ("dl_mix", between (0.2f, 0.45f));
+    set ("rv_on", dice.nextFloat() < 0.7f ? 1.0f : 0.0f);
+    set ("rv_mode", static_cast<float> (dice.nextInt (3)));
+    set ("rv_colour", static_cast<float> (dice.nextInt (3)));
+    set ("rv_decay", between (1.0f, 7.0f));
+    set ("rv_mix", between (0.2f, 0.5f));
+}
+
+void TexturrProcessor::undoRandomise()
+{
+    if (history.empty())
+        return;
+    apvts.replaceState (history.back());
+    history.pop_back();
 }
 
 int TexturrProcessor::readGrainEvents (GrainEvent* out, int maxEvents)

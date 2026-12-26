@@ -12,9 +12,8 @@ juce::Font font (float height, bool bold = false)
 }
 
 // Posiciones fijas de la ventana (1000 x 700)
-const juce::Rectangle<int> discArea { 16, 60, 350, 350 }, scopeArea { 16, 420, 350, 56 },
-                           layerArea { 380, 60, 604, 416 }, modArea { 16, 488, 868, 200 },
-                           outArea { 896, 488, 88, 200 };
+const juce::Rectangle<int> stageArea { 16, 56, 968, 300 }, panelArea { 16, 404, 868, 282 },
+                           outArea { 896, 404, 88, 282 };
 }
 
 // ---------------------------------------------------------------- estilo
@@ -133,161 +132,133 @@ void ui::Choice::paint (juce::Graphics& g)
         g.drawText (title, getLocalBounds().removeFromTop (14), juce::Justification::centredLeft);
 }
 
-// ---------------------------------------------------------------- disco
-juce::Point<float> ui::Disc::toDisc (float x01, float y01) const
-{
-    const float x = juce::jlimit (-1.0f, 1.0f, 2.0f * x01 - 1.0f);
-    const float y = juce::jlimit (-1.0f, 1.0f, 2.0f * y01 - 1.0f);
-    const float u = x * std::sqrt (1.0f - 0.5f * y * y);
-    const float v = y * std::sqrt (1.0f - 0.5f * x * x);
-    return getLocalBounds().toFloat().getCentre() + juce::Point<float> (u, -v) * radius();
-}
-
-juce::Point<float> ui::Disc::fromDisc (juce::Point<float> point) const
-{
-    auto d = (point - getLocalBounds().toFloat().getCentre()) / radius();
-    d.y = -d.y;
-    const float length = d.getDistanceFromOrigin();
-    if (length > 1.0f)
-        d /= length;
-
-    const float k = 2.0f * std::sqrt (2.0f), s = d.x * d.x - d.y * d.y;
-    auto root = [] (float a) { return std::sqrt (juce::jmax (0.0f, a)); };
-    const float x = 0.5f * (root (2.0f + s + k * d.x) - root (2.0f + s - k * d.x));
-    const float y = 0.5f * (root (2.0f - s + k * d.y) - root (2.0f - s - k * d.y));
-    return { 0.5f * (x + 1.0f), 0.5f * (y + 1.0f) };
-}
-
-juce::RangedAudioParameter* ui::Disc::parameter (const char* name) const
+// ---------------------------------------------------------------- escenario
+juce::RangedAudioParameter* ui::Stage::parameter (const char* name) const
 {
     return processor.apvts.getParameter (p::layerId (selected, name));
 }
 
-void ui::Disc::advance (float seconds)
-{
-    for (auto& d : dots)
-        d.age += seconds;
-
-    std::array<TexturrProcessor::GrainEvent, 128> incoming;
-    const int n = processor.readGrainEvents (incoming.data(), static_cast<int> (incoming.size()));
-    for (int i = 0; i < n; ++i)
-        dots.push_back ({ incoming[static_cast<size_t> (i)].layer, incoming[static_cast<size_t> (i)].back,
-                          incoming[static_cast<size_t> (i)].semitones, incoming[static_cast<size_t> (i)].seconds, 0.0f });
-
-    while (! dots.empty() && (dots.size() > 300 || dots.front().age > 1.0f))
-        dots.pop_front();
-    repaint();
-}
-
-void ui::Disc::discardPending()
+void ui::Stage::discardPending()
 {
     std::array<TexturrProcessor::GrainEvent, 128> old;
     while (processor.readGrainEvents (old.data(), static_cast<int> (old.size())) > 0) {}
 }
 
-void ui::Disc::paint (juce::Graphics& g)
+void ui::Stage::advance (float seconds)
 {
-    const auto centre = getLocalBounds().toFloat().getCentre();
-    const float r = radius();
-    g.setColour (panel);
-    g.fillEllipse (centre.x - r, centre.y - r, 2 * r, 2 * r);
+    for (auto& g : grains)
+        g.age += seconds;
 
-    g.setColour (line.withAlpha (0.55f));
-    for (float ring : { 0.33f, 0.66f, 1.0f })
-        g.drawEllipse (centre.x - r * ring, centre.y - r * ring, 2 * r * ring, 2 * r * ring, 1.0f);
-    g.drawLine (centre.x - r, centre.y, centre.x + r, centre.y, 1.0f);
-
-    g.setColour (muted);
-    g.setFont (font (11.0f));
-    g.drawText ("+24 st", juce::Rectangle<float> (centre.x - 30, centre.y - r + 6, 60, 14), juce::Justification::centred);
-    g.drawText ("-24 st", juce::Rectangle<float> (centre.x - 30, centre.y + r - 20, 60, 14), juce::Justification::centred);
-    g.drawText ("now", juce::Rectangle<float> (centre.x - r + 8, centre.y + 14, 40, 14), juce::Justification::left);
-    g.drawText ("3 s", juce::Rectangle<float> (centre.x + r - 48, centre.y + 2, 40, 14), juce::Justification::right);
-
-    for (const auto& d : dots)
+    std::array<TexturrProcessor::GrainEvent, 128> incoming;
+    const int n = processor.readGrainEvents (incoming.data(), static_cast<int> (incoming.size()));
+    for (int i = 0; i < n; ++i)
     {
-        const float life = juce::jlimit (0.15f, 1.0f, d.seconds + 0.25f);
-        if (d.age > life)
-            continue;
-        const float fade = 1.0f - d.age / life;
-        const auto at = toDisc (std::sqrt (juce::jlimit (0.0f, 1.0f, d.back / maxBack)),
-                                (d.semitones + 24.0f) / 48.0f);
-        const float size = 5.0f + 14.0f * std::sqrt (juce::jmin (d.seconds, 0.5f));
-        g.setColour (layer[static_cast<size_t> (d.layer)].withAlpha (0.15f + 0.75f * fade));
-        g.fillEllipse (at.x - size * 0.5f, at.y - size * 0.5f, size, size);
+        const auto& e = incoming[static_cast<size_t> (i)];
+        grains.push_back ({ e.layer, e.back, e.semitones, e.seconds, 0.0f });
     }
-
-    // Manejadores: uno por capa activa; el de la capa elegida, mas grande
-    for (int l = 0; l < p::numLayers; ++l)
-    {
-        const bool on = processor.apvts.getRawParameterValue (p::layerId (l, "on"))->load() > 0.5f;
-        if (! on && l != selected)
-            continue;
-        const float offset = processor.apvts.getRawParameterValue (p::layerId (l, "offset"))->load();
-        const float pitch = processor.apvts.getRawParameterValue (p::layerId (l, "pitch"))->load();
-        const auto at = toDisc (std::sqrt (juce::jlimit (0.0f, 1.0f, offset / (1000.0f * maxBack))),
-                                (pitch + 24.0f) / 48.0f);
-        const float size = l == selected ? 22.0f : 13.0f;
-        g.setColour (layer[static_cast<size_t> (l)].withAlpha (on ? 1.0f : 0.5f));
-        g.drawEllipse (at.x - size * 0.5f, at.y - size * 0.5f, size, size, 3.0f);
-        g.setFont (font (11.0f, true));
-        if (l == selected)
-            g.drawText (juce::String::charToString (static_cast<juce::juce_wchar> ('A' + l)),
-                        juce::Rectangle<float> (size, size).withCentre (at), juce::Justification::centred);
-    }
+    while (! grains.empty() && (grains.size() > 300 || grains.front().age > 1.2f))
+        grains.pop_front();
+    repaint();
 }
 
-void ui::Disc::mouseDown (const juce::MouseEvent& e)
+void ui::Stage::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+    g.setColour (panel);
+    g.fillRoundedRectangle (area, 14.0f);
+
+    g.setColour (line.withAlpha (0.45f));
+    for (int s = 1; s < static_cast<int> (span); ++s)
+        g.fillRect (xFor (static_cast<float> (s)), 24.0f, 1.0f, area.getHeight() - 48.0f);
+    g.fillRect (12.0f, yFor (0.0f), area.getWidth() - 24.0f, 1.0f);
+
+    // Onda simetrica
+    juce::Path wave;
+    const float middle = area.getCentreY(), reach = area.getHeight() * 0.36f;
+    auto level = [this] (int i) { return std::sqrt (juce::jlimit (0.0f, 1.0f, processor.scopeValue (i))); };
+    wave.startNewSubPath (xFor (0.0f), middle);
+    for (int i = 0; i < TexturrProcessor::scopeSize; ++i)
+        wave.lineTo (xFor (0.01f * i), middle - level (i) * reach - 0.5f);
+    for (int i = TexturrProcessor::scopeSize - 1; i >= 0; --i)
+        wave.lineTo (xFor (0.01f * i), middle + level (i) * reach + 0.5f);
+    wave.closeSubPath();
+    g.setColour (muted.withAlpha (0.42f));
+    g.fillPath (wave);
+
+    // Zona de la capa elegida: offset, spray y recorrido
+    const auto colour = ui::layer[static_cast<size_t> (selected)];
+    const float offset = 0.001f * read (p::layerId (selected, "offset"));
+    const float spray = 0.001f * read (p::layerId (selected, "spray"));
+    const float range = read (p::layerId (selected, "move")) > 0.5f
+                          ? 0.001f * read (p::layerId (selected, "range")) : 0.0f;
+    const float right = xFor (juce::jmin (span, offset)), left = xFor (juce::jmin (span, offset + spray + range));
+    g.setColour (colour.withAlpha (0.13f));
+    g.fillRoundedRectangle (left, 22.0f, juce::jmax (3.0f, right - left), area.getHeight() - 44.0f, 6.0f);
+
+    // Granos: se desvanecen al terminar
+    for (const auto& grain : grains)
+    {
+        const float life = juce::jlimit (0.2f, 1.2f, grain.seconds + 0.3f);
+        if (grain.age > life || grain.back > span)
+            continue;
+        const float fade = 1.0f - grain.age / life;
+        const float width = juce::jmax (8.0f, grain.seconds / span * (area.getWidth() - 24.0f));
+        const float x = juce::jmin (xFor (grain.back), area.getWidth() - 12.0f - width);
+        const float height = 5.0f + 6.0f * fade;
+        g.setColour (ui::layer[static_cast<size_t> (grain.layer)].withAlpha (0.12f + 0.8f * fade));
+        g.fillRoundedRectangle (x, yFor (grain.semitones) - height * 0.5f, width, height, height * 0.5f);
+    }
+
+    // Manejador de la capa elegida
+    const juce::Point<float> handle (xFor (juce::jmin (span, offset)), yFor (read (p::layerId (selected, "pitch"))));
+    g.setColour (background);
+    g.fillEllipse (juce::Rectangle<float> (24.0f, 24.0f).withCentre (handle));
+    g.setColour (colour);
+    g.drawEllipse (juce::Rectangle<float> (24.0f, 24.0f).withCentre (handle), 3.0f);
+    g.setFont (font (12.0f, true));
+    g.drawText (juce::String::charToString (static_cast<juce::juce_wchar> ('A' + selected)),
+                juce::Rectangle<float> (24.0f, 24.0f).withCentre (handle), juce::Justification::centred);
+
+    g.setColour (muted);
+    g.setFont (font (12.0f));
+    const auto name = processor.getAudioName();
+    const bool frozen = read ("freeze") > 0.5f;
+    g.drawText ((name.isEmpty() ? juce::String ("Live input - drop an audio file here") : name)
+                    + (frozen ? "   |   FROZEN" : ""), area.reduced (12.0f, 6.0f), juce::Justification::topLeft);
+    g.drawText ("drag: left = older, up = higher", area.reduced (12.0f, 6.0f), juce::Justification::topRight);
+    g.drawText ("5 s ago", area.reduced (12.0f, 6.0f), juce::Justification::bottomLeft);
+    g.drawText ("now", area.reduced (12.0f, 6.0f), juce::Justification::bottomRight);
+}
+
+void ui::Stage::mouseDown (const juce::MouseEvent& e)
 {
     for (auto* name : { "offset", "pitch" })
         parameter (name)->beginChangeGesture();
     mouseDrag (e);
 }
 
-void ui::Disc::mouseDrag (const juce::MouseEvent& e)
+void ui::Stage::mouseDrag (const juce::MouseEvent& e)
 {
-    const auto at = fromDisc (e.position);
     auto set = [this] (const char* name, float value)
     {
         auto* param = parameter (name);
         param->setValueNotifyingHost (param->convertTo0to1 (value));
     };
-    // El eje horizontal es cuadratico: mas precision en retardos cortos
-    set ("offset", juce::jmin (2000.0f, at.x * at.x * maxBack * 1000.0f));
-    set ("pitch", std::round (at.y * 48.0f - 24.0f));
+    const float secondsAgo = (getWidth() - 12.0f - e.position.x) / (getWidth() - 24.0f) * span;
+    const float semitones = (getHeight() * 0.5f - e.position.y) / (getHeight() * 0.5f - 22.0f) * 24.0f;
+    set ("offset", juce::jlimit (0.0f, 2000.0f, secondsAgo * 1000.0f));
+    set ("pitch", std::round (juce::jlimit (-24.0f, 24.0f, semitones)));
 }
 
-void ui::Disc::mouseUp (const juce::MouseEvent&)
+void ui::Stage::mouseUp (const juce::MouseEvent&)
 {
     for (auto* name : { "offset", "pitch" })
         parameter (name)->endChangeGesture();
 }
 
-void ui::Scope::paint (juce::Graphics& g)
-{
-    const auto area = getLocalBounds().toFloat();
-    g.setColour (panel);
-    g.fillRoundedRectangle (area, 8.0f);
-
-    const float middle = area.getCentreY();
-    const float step = (area.getWidth() - 12.0f) / TexturrProcessor::scopeSize;
-    g.setColour (muted);
-    for (int age = 0; age < TexturrProcessor::scopeSize; ++age)
-    {
-        const float h = juce::jmax (1.0f, juce::jmin (1.0f, processor.scopeValue (age)) * (area.getHeight() - 12.0f));
-        g.fillRect (area.getRight() - 6.0f - (age + 1) * step, middle - h * 0.5f, juce::jmax (1.0f, step - 0.5f), h);
-    }
-
-    g.setColour (text);
-    g.setFont (font (11.0f));
-    const auto name = processor.getAudioName();
-    g.drawText (name.isEmpty() ? juce::String ("Live input - drop an audio file here") : name,
-                area.reduced (8.0f, 3.0f), juce::Justification::topLeft);
-}
-
 // ---------------------------------------------------------------- ventana
 TexturrEditor::TexturrEditor (TexturrProcessor& owner)
-    : AudioProcessorEditor (owner), processor (owner), disc (owner), scope (owner)
+    : AudioProcessorEditor (owner), processor (owner), stage (owner)
 {
     setLookAndFeel (&look);
     auto& state = processor.apvts;
@@ -328,24 +299,50 @@ TexturrEditor::TexturrEditor (TexturrProcessor& owner)
     freeze.setColour (juce::TextButton::buttonOnColourId, ui::layer[2]);
     freezeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, "freeze", freeze);
 
+    random.onClick = [this] { processor.randomise(); undo.setEnabled (true); };
+    undo.onClick = [this] { processor.undoRandomise(); undo.setEnabled (processor.canUndo()); };
+    undo.setEnabled (processor.canUndo());
+    more.onClick = [this] { updateVisibility(); };
+
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBox, &previous, &next, &save,
-                                                                        &open, &loadAudio, &liveInput, &freeze,
-                                                                        &disc, &scope, &layerOn })
+                                                                        &open, &random, &undo, &loadAudio,
+                                                                        &liveInput, &freeze, &stage })
         addAndMakeVisible (c);
 
-    for (int l = 0; l < p::numLayers; ++l)
+    const char* tabNames[] = { "Layer A", "Layer B", "Layer C", "Effects", "Modulation" };
+    for (int t = 0; t < numPages; ++t)
     {
-        auto& tab = tabs[static_cast<size_t> (l)];
-        tab.setButtonText ("Layer " + juce::String::charToString (static_cast<juce::juce_wchar> ('A' + l)));
-        tab.setColour (juce::TextButton::buttonOnColourId, ui::layer[static_cast<size_t> (l)]);
-        tab.onClick = [this, l] { selectLayer (l); };
+        auto& tab = tabs[static_cast<size_t> (t)];
+        tab.setButtonText (tabNames[t]);
+        tab.setColour (juce::TextButton::buttonOnColourId,
+                       t < p::numLayers ? ui::layer[static_cast<size_t> (t)] : ui::muted);
+        tab.onClick = [this, t] { showPage (t); };
         addAndMakeVisible (tab);
     }
     for (auto& k : knobs)
-        addAndMakeVisible (k);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &voices, &sync, &scale, &filter, &slope,
-                                                                        &driveKnob, &mixKnob, &outputKnob })
+        addChildComponent (k);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &layerOn, &more, &voices, &move, &sync,
+                                                                        &scale, &filter, &slope, &delayStyle,
+                                                                        &delaySync, &reverbMode, &reverbColour,
+                                                                        &delayOn, &reverbOn, &pingPong })
+        addChildComponent (c);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &driveKnob, &mixKnob, &outputKnob })
         addAndMakeVisible (c);
+
+    for (int i = 0; i < p::numFx; ++i)
+    {
+        addChildComponent (fxKnobs[static_cast<size_t> (i)]);
+        fxKnobs[static_cast<size_t> (i)].attach (state, p::fx[i].id, p::fx[i].name);
+    }
+    delayStyle.attach (state, "dl_style", "Character");
+    delaySync.attach (state, "dl_sync", "Sync");
+    reverbMode.attach (state, "rv_mode", "Mode");
+    reverbColour.attach (state, "rv_colour", "Colour");
+    const std::pair<juce::ToggleButton*, const char*> switches[] = {
+        { &delayOn, "dl_on" }, { &reverbOn, "rv_on" }, { &pingPong, "dl_pingpong" } };
+    for (size_t i = 0; i < 3; ++i)
+        fxButtons[i] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+            state, switches[i].second, *switches[i].first);
 
     for (int m = 0; m < p::numMods; ++m)
     {
@@ -355,12 +352,10 @@ TexturrEditor::TexturrEditor (TexturrProcessor& owner)
         auto knob = [&] (int i, const char* id, const char* name)
         {
             panel.knobs[static_cast<size_t> (i)].attach (state, p::modId (m, id), name);
-            panel.knobs[static_cast<size_t> (i)].setVisible (true);
         };
         auto option = [&] (int i, const char* id, const char* name)
         {
             panel.options[static_cast<size_t> (i)].attach (state, p::modId (m, id), name);
-            panel.options[static_cast<size_t> (i)].setVisible (true);
         };
         if (m == 0) { knob (0, "rate", "Rate"); option (0, "wave", "Wave"); option (1, "sync", "Sync"); }
         if (m == 1) { knob (0, "attack", "Attack"); knob (1, "release", "Release"); }
@@ -373,13 +368,13 @@ TexturrEditor::TexturrEditor (TexturrProcessor& owner)
             const juce::String n (r + 1);
             panel.dest[i].attach (state, p::modId (m, "dest" + n), {});
             panel.target[i].attach (state, p::modId (m, "layer" + n), {});
-            addAndMakeVisible (panel.dest[i]);
-            addAndMakeVisible (panel.target[i]);
+            addChildComponent (panel.dest[i]);
+            addChildComponent (panel.target[i]);
             auto& amount = panel.amount[i];
             amount.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             amount.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             amount.setPopupDisplayEnabled (true, true, this);
-            addAndMakeVisible (amount);
+            addChildComponent (amount);
             panel.amountAttachment[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
                 state, p::modId (m, "amount" + n), amount);
             amount.setDoubleClickReturnValue (true, 0.0);
@@ -389,11 +384,12 @@ TexturrEditor::TexturrEditor (TexturrProcessor& owner)
     mixKnob.attach (state, "mix", "Mix");
     outputKnob.attach (state, "output", "Output");
 
-    selectLayer (0);
+    attachLayer (0);
+    showPage (layerA);
     refreshHeader();
     setSize (1000, 700);
     sendLookAndFeelChange();   // las cajas de texto se crearon antes del estilo
-    disc.discardPending();
+    stage.discardPending();
     startTimerHz (30);
 }
 
@@ -404,7 +400,10 @@ TexturrEditor::~TexturrEditor()
     layerOnAttachment.reset();
     for (auto& k : knobs) k.attachment.reset();
     for (auto* k : { &voices, &driveKnob, &mixKnob, &outputKnob }) k->attachment.reset();
-    for (auto* c : { &sync, &scale, &filter, &slope }) c->attachment.reset();
+    for (auto* c : { &move, &sync, &scale, &filter, &slope, &delayStyle, &delaySync, &reverbMode, &reverbColour })
+        c->attachment.reset();
+    for (auto& k : fxKnobs) k.attachment.reset();
+    for (auto& b : fxButtons) b.reset();
     for (auto& panel : mods)
     {
         for (auto& k : panel.knobs) k.attachment.reset();
@@ -417,14 +416,11 @@ TexturrEditor::~TexturrEditor()
     setLookAndFeel (nullptr);
 }
 
-void TexturrEditor::selectLayer (int layer)
+void TexturrEditor::attachLayer (int newLayer)
 {
-    selected = layer;
+    layer = newLayer;
     auto& state = processor.apvts;
     const auto colour = ui::layer[static_cast<size_t> (layer)];
-
-    for (int l = 0; l < p::numLayers; ++l)
-        tabs[static_cast<size_t> (l)].setToggleState (l == layer, juce::dontSendNotification);
 
     layerOnAttachment.reset();
     layerOnAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
@@ -439,11 +435,62 @@ void TexturrEditor::selectLayer (int layer)
     }
     voices.slider.setColour (juce::Slider::rotarySliderFillColourId, colour);
     voices.attach (state, p::layerId (layer, "voices"), "Voices");
+    move.attach (state, p::layerId (layer, "move"), "Move");
     sync.attach (state, p::layerId (layer, "sync"), "Sync");
     scale.attach (state, p::layerId (layer, "scale"), "Scale");
     filter.attach (state, p::layerId (layer, "filter"), "Filter");
     slope.attach (state, p::layerId (layer, "slope"), "Slope");
-    disc.select (layer);
+    stage.select (layer);
+}
+
+void TexturrEditor::showPage (int newPage)
+{
+    page = newPage;
+    if (page < p::numLayers && page != layer)
+        attachLayer (page);
+    for (int t = 0; t < numPages; ++t)
+        tabs[static_cast<size_t> (t)].setToggleState (t == page, juce::dontSendNotification);
+    updateVisibility();
+    resized();
+    repaint();
+}
+
+void TexturrEditor::updateVisibility()
+{
+    const bool onLayer = page < p::numLayers, extra = onLayer && more.getToggleState();
+    const bool basic = onLayer && ! extra;
+
+    layerOn.setVisible (onLayer);
+    more.setVisible (onLayer);
+    for (auto c : { p::size, p::density, p::jitter, p::pitch, p::pitchRandom, p::spray, p::level,
+                    p::speed, p::range, p::reverse, p::feedback, p::cutoff })
+        knobs[static_cast<size_t> (c)].setVisible (basic);
+    move.setVisible (basic);
+    for (auto c : { p::shape, p::offset, p::spread, p::feedbackHp, p::feedbackLp, p::reso })
+        knobs[static_cast<size_t> (c)].setVisible (extra);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &voices, &sync, &scale, &filter, &slope })
+        c->setVisible (extra);
+
+    const bool fxPage = page == effects;
+    for (auto& k : fxKnobs) k.setVisible (fxPage);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &delayStyle, &delaySync, &reverbMode,
+                                                                        &reverbColour, &delayOn, &reverbOn,
+                                                                        &pingPong })
+        c->setVisible (fxPage);
+
+    const bool modPage = page == modulation;
+    for (int m = 0; m < p::numMods; ++m)
+    {
+        auto& panel = mods[static_cast<size_t> (m)];
+        for (auto& k : panel.knobs)   k.setVisible (modPage && k.attachment != nullptr);
+        for (auto& o : panel.options) o.setVisible (modPage && o.attachment != nullptr);
+        for (size_t i = 0; i < 2; ++i)
+        {
+            panel.dest[i].setVisible (modPage);
+            panel.target[i].setVisible (modPage);
+            panel.amount[i].setVisible (modPage);
+        }
+    }
     repaint();
 }
 
@@ -465,7 +512,7 @@ void TexturrEditor::refreshHeader()
 {
     presetBox.setSelectedId (processor.getPresetIndex() + 1, juce::dontSendNotification);
     liveInput.setEnabled (processor.getAudioName().isNotEmpty());
-    scope.repaint();
+    stage.repaint();
 }
 
 bool TexturrEditor::isInterestedInFileDrag (const juce::StringArray& files)
@@ -481,8 +528,7 @@ void TexturrEditor::filesDropped (const juce::StringArray& files, int, int)
 
 void TexturrEditor::timerCallback()
 {
-    disc.advance (1.0f / 30.0f);
-    scope.repaint();
+    stage.advance (1.0f / 30.0f);
 }
 
 void TexturrEditor::paint (juce::Graphics& g)
@@ -490,101 +536,123 @@ void TexturrEditor::paint (juce::Graphics& g)
     g.fillAll (ui::background);
     g.setColour (ui::text);
     g.setFont (font (28.0f, true));
-    g.drawText ("texturr", 18, 8, 140, 40, juce::Justification::centredLeft);
+    g.drawText ("texturr", 18, 8, 120, 40, juce::Justification::centredLeft);
 
     g.setColour (ui::panel);
-    g.fillRoundedRectangle (layerArea.toFloat(), 12.0f);
-    g.fillRoundedRectangle (outArea.toFloat(), 12.0f);
-    g.setColour (ui::layer[static_cast<size_t> (selected)]);
-    g.fillRect (layerArea.getX() + 12, layerArea.getY() + 46, layerArea.getWidth() - 24, 2);
+    g.fillRoundedRectangle (outArea.toFloat(), 14.0f);
+    if (page != modulation)
+        g.fillRoundedRectangle (panelArea.toFloat(), 14.0f);
 
-    const char* rowNames[] = { "grain", "time", "tone", "echo", "filter" };
-    g.setColour (ui::muted);
-    g.setFont (font (12.0f, true));
-    for (int row = 0; row < 5; ++row)
-        g.drawText (rowNames[row], layerArea.getX() + 12, layerArea.getY() + 52 + row * 72, 48, 72,
-                    juce::Justification::centredLeft);
-
-    const char* modNames[] = { "LFO", "Envelope", "Random", "Macro" };
-    const int width = (modArea.getWidth() - 3 * 8) / 4;
-    for (int m = 0; m < p::numMods; ++m)
+    const int x = panelArea.getX(), y = panelArea.getY();
+    if (page == effects)
     {
-        const juce::Rectangle<int> box (modArea.getX() + m * (width + 8), modArea.getY(), width, modArea.getHeight());
-        g.setColour (ui::panel);
-        g.fillRoundedRectangle (box.toFloat(), 12.0f);
-        g.setColour (ui::text);
-        g.setFont (font (13.0f, true));
-        g.drawText (modNames[m], box.reduced (10, 6).removeFromTop (16), juce::Justification::topLeft);
+        g.setColour (ui::line);
+        g.fillRect (x + 16, y + 141, panelArea.getWidth() - 32, 1);
+    }
+    if (page == modulation)
+    {
+        const char* names[] = { "LFO", "Envelope", "Random", "Macro" };
+        const int width = (panelArea.getWidth() - 3 * 8) / 4;
+        for (int m = 0; m < p::numMods; ++m)
+        {
+            const juce::Rectangle<int> box (x + m * (width + 8), y, width, panelArea.getHeight());
+            g.setColour (ui::panel);
+            g.fillRoundedRectangle (box.toFloat(), 14.0f);
+            g.setColour (ui::text);
+            g.setFont (font (14.0f, true));
+            g.drawText (names[m], box.reduced (12, 8).removeFromTop (18), juce::Justification::topLeft);
+        }
     }
 }
 
 void TexturrEditor::resized()
 {
     // Cabecera
-    previous.setBounds (170, 14, 30, 28);
-    presetBox.setBounds (204, 14, 250, 28);
-    next.setBounds (458, 14, 30, 28);
-    save.setBounds (496, 14, 62, 28);
-    open.setBounds (564, 14, 62, 28);
-    loadAudio.setBounds (660, 14, 110, 28);
-    liveInput.setBounds (776, 14, 62, 28);
-    freeze.setBounds (890, 14, 94, 28);
+    previous.setBounds (140, 14, 28, 28);
+    presetBox.setBounds (172, 14, 232, 28);
+    next.setBounds (408, 14, 28, 28);
+    save.setBounds (442, 14, 52, 28);
+    open.setBounds (498, 14, 52, 28);
+    random.setBounds (562, 14, 80, 28);
+    undo.setBounds (646, 14, 52, 28);
+    loadAudio.setBounds (710, 14, 100, 28);
+    liveInput.setBounds (814, 14, 52, 28);
+    freeze.setBounds (896, 14, 88, 28);
 
-    disc.setBounds (discArea);
-    scope.setBounds (scopeArea);
+    stage.setBounds (stageArea);
+    for (int t = 0; t < numPages; ++t)
+        tabs[static_cast<size_t> (t)].setBounds (16 + t * 112, 364, 106, 32);
+    layerOn.setBounds (704, 368, 110, 26);
+    more.setBounds (826, 368, 150, 26);
 
-    // Capa elegida
-    for (int l = 0; l < p::numLayers; ++l)
-        tabs[static_cast<size_t> (l)].setBounds (layerArea.getX() + 12 + l * 100, layerArea.getY() + 10, 94, 30);
-    layerOn.setBounds (layerArea.getRight() - 112, layerArea.getY() + 12, 100, 26);
-
-    auto cell = [] (int column, int row)
-    {
-        return juce::Rectangle<int> (layerArea.getX() + 64 + column * 106, layerArea.getY() + 52 + row * 72, 104, 70);
-    };
+    const int x = panelArea.getX(), y = panelArea.getY();
     auto knob = [this] (p::Cont c) -> ui::Knob& { return knobs[static_cast<size_t> (c)]; };
-    auto box = [&cell] (int column, int row) { return cell (column, row).withSizeKeepingCentre (96, 40); };
 
-    knob (p::size).setBounds (cell (0, 0));      knob (p::density).setBounds (cell (1, 0));
-    knob (p::shape).setBounds (cell (2, 0));     voices.setBounds (cell (3, 0));
-    sync.setBounds (box (4, 0));
-    knob (p::offset).setBounds (cell (0, 1));    knob (p::spray).setBounds (cell (1, 1));
-    knob (p::reverse).setBounds (cell (2, 1));   knob (p::spread).setBounds (cell (3, 1));
-    knob (p::pitch).setBounds (cell (0, 2));     knob (p::pitchRandom).setBounds (cell (1, 2));
-    scale.setBounds (box (2, 2));
-    knob (p::feedback).setBounds (cell (0, 3));  knob (p::feedbackHp).setBounds (cell (1, 3));
-    knob (p::feedbackLp).setBounds (cell (2, 3));
-    knob (p::cutoff).setBounds (cell (0, 4));    knob (p::reso).setBounds (cell (1, 4));
-    filter.setBounds (box (2, 4));               slope.setBounds (box (3, 4));
-    knob (p::level).setBounds (cell (4, 4));
+    // Capa: siete controles grandes arriba y movimiento abajo
+    auto big = [x, y] (int column, int row)
+    {
+        return juce::Rectangle<int> (x + 8 + column * 122, y + 14 + row * 134, 118, 120);
+    };
+    const p::Cont top[] = { p::size, p::density, p::jitter, p::pitch, p::pitchRandom, p::spray, p::level };
+    for (int i = 0; i < 7; ++i)
+        knob (top[i]).setBounds (big (i, 0));
+    move.setBounds (big (0, 1).withSizeKeepingCentre (108, 42));
+    const p::Cont bottom[] = { p::speed, p::range, p::reverse, p::feedback, p::cutoff };
+    for (int i = 0; i < 5; ++i)
+        knob (bottom[i]).setBounds (big (i + 1, 1));
+
+    // "More": el resto
+    const p::Cont rest[] = { p::offset, p::spread, p::shape, p::feedbackHp, p::feedbackLp, p::reso };
+    for (int i = 0; i < 6; ++i)
+        knob (rest[i]).setBounds (big (i, 0));
+    voices.setBounds (big (6, 0));
+    juce::Component* combos[] = { &sync, &scale, &filter, &slope };
+    for (int i = 0; i < 4; ++i)
+        combos[i]->setBounds (big (i, 1).withSizeKeepingCentre (108, 42));
+
+    // Efectos: delay arriba, reverb abajo
+    delayOn.setBounds (x + 16, y + 30, 100, 26);
+    pingPong.setBounds (x + 16, y + 66, 110, 26);
+    reverbOn.setBounds (x + 16, y + 188, 100, 26);
+    delayStyle.setBounds (x + 134, y + 28, 100, 42);
+    delaySync.setBounds (x + 134, y + 80, 100, 42);
+    reverbMode.setBounds (x + 134, y + 168, 100, 42);
+    reverbColour.setBounds (x + 134, y + 220, 100, 42);
+    for (int i = 0; i < p::numFx; ++i)
+    {
+        const bool isReverb = i >= p::rvDecay;
+        const int column = isReverb ? i - p::rvDecay : i;
+        fxKnobs[static_cast<size_t> (i)].setBounds (x + 252 + column * 122, y + (isReverb ? 154 : 14), 118, 114);
+    }
 
     // Moduladores
-    const int width = (modArea.getWidth() - 3 * 8) / 4;
+    const int width = (panelArea.getWidth() - 3 * 8) / 4;
     for (int m = 0; m < p::numMods; ++m)
     {
         auto& panel = mods[static_cast<size_t> (m)];
-        const int x = modArea.getX() + m * (width + 8), y = modArea.getY() + 26;
+        const int left = x + m * (width + 8), y0 = y + 40;
         if (m == 0)
         {
-            panel.knobs[0].setBounds (x + 8, y, 80, 76);
-            panel.options[0].setBounds (x + 100, y + 2, 98, 36);
-            panel.options[1].setBounds (x + 100, y + 40, 98, 36);
+            panel.knobs[0].setBounds (left + 8, y0, 92, 110);
+            panel.options[0].setBounds (left + 106, y0 + 8, 96, 42);
+            panel.options[1].setBounds (left + 106, y0 + 60, 96, 42);
         }
         else
         {
-            panel.knobs[0].setBounds (x + (m == 3 ? 66 : 14), y, 80, 76);
-            panel.knobs[1].setBounds (x + 112, y, 80, 76);
+            panel.knobs[0].setBounds (left + (m == 3 ? 58 : 10), y0, 92, 110);
+            panel.knobs[1].setBounds (left + 108, y0, 92, 110);
         }
         for (int r = 0; r < p::numRoutes; ++r)
         {
             const auto i = static_cast<size_t> (r);
-            const int rowY = y + 90 + r * 38;
-            panel.dest[i].setBounds (x + 8, rowY + 4, 86, 24);
-            panel.target[i].setBounds (x + 100, rowY + 4, 54, 24);
-            panel.amount[i].setBounds (x + 166, rowY, 34, 34);
+            const int rowY = y0 + 140 + r * 46;
+            panel.dest[i].setBounds (left + 8, rowY + 6, 88, 26);
+            panel.target[i].setBounds (left + 100, rowY + 6, 58, 26);
+            panel.amount[i].setBounds (left + 164, rowY, 40, 40);
         }
     }
-    driveKnob.setBounds (outArea.getX() + 4, outArea.getY() + 4, 80, 62);
-    mixKnob.setBounds (outArea.getX() + 4, outArea.getY() + 68, 80, 62);
-    outputKnob.setBounds (outArea.getX() + 4, outArea.getY() + 132, 80, 62);
+
+    driveKnob.setBounds (outArea.getX() + 4, outArea.getY() + 8, 80, 86);
+    mixKnob.setBounds (outArea.getX() + 4, outArea.getY() + 98, 80, 86);
+    outputKnob.setBounds (outArea.getX() + 4, outArea.getY() + 188, 80, 86);
 }

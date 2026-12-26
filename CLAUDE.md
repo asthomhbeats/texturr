@@ -32,5 +32,6 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 - Tres capas independientes (buffer, filtro y nivel propios).
 - Interfaz en tonos cafe (sustituye la paleta pastel).
 - Captura y prueba de presets: cmake -DTEXTURR_SNAPSHOT=ON, ejecutar texturr_snapshot salida.png.
-- Pendiente: secuenciador de pasos y slots de efectos.
-
+- Delay y reverb propios, despues de las capas (delay -> reverb).
+- Pantalla: onda grande con los granos; controles por paginas.
+- Pendiente: secuenciador de pasos.

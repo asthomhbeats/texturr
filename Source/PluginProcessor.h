@@ -4,8 +4,10 @@
 
 #include "Parameters.h"
 #include "dsp/Biquad.h"
+#include "dsp/Delay.h"
 #include "dsp/GrainEngine.h"
 #include "dsp/Modulators.h"
+#include "dsp/Reverb.h"
 
 #include <array>
 
@@ -13,7 +15,7 @@ class TexturrProcessor : public juce::AudioProcessor
 {
 public:
     struct GrainEvent { int layer; float back, semitones, seconds; };
-    static constexpr int scopeSize = 240;
+    static constexpr int scopeSize = 500;           // puntos de 10 ms = 5 s
 
     TexturrProcessor();
 
@@ -30,7 +32,7 @@ public:
     const juce::String getName() const override { return "texturr"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 10.0; }
+    double getTailLengthSeconds() const override { return 20.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -43,6 +45,9 @@ public:
 
     // Hilo de mensajes
     void applyPreset (int index);
+    void randomise();
+    void undoRandomise();
+    bool canUndo() const { return ! history.empty(); }
     int getPresetIndex() const { return presetIndex; }
     bool savePresetFile (const juce::File&);
     bool loadPresetFile (const juce::File&);
@@ -70,6 +75,9 @@ private:
         std::atomic<float>* filterType = nullptr;
         std::atomic<float>* slope = nullptr;
         std::atomic<float>* voices = nullptr;
+        std::atomic<float>* move = nullptr;
+        texturr::RandomWalk wander;
+        double scan = 0.0;
         Linear gate;
         texturr::GrainParams grain;
         float beats = 0.0f, gain = 1.0f;
@@ -98,6 +106,23 @@ private:
     std::atomic<float>* mixValue;
     std::atomic<float>* outputValue;
     Linear drive, mix, output, macroSmooth;
+
+    void processEffects (float& left, float& right, double bpm);
+
+    texturr::Delay delay;
+    texturr::Reverb reverb;
+    std::array<std::atomic<float>*, texturr::params::numFx> fxRaw {};
+    std::array<Linear, texturr::params::numFx> fxSmooth;
+    std::atomic<float>* delayOn;
+    std::atomic<float>* delayStyle;
+    std::atomic<float>* delaySync;
+    std::atomic<float>* delayPingPong;
+    std::atomic<float>* reverbOn;
+    std::atomic<float>* reverbMode;
+    std::atomic<float>* reverbColour;
+    Linear delayGate, reverbGate;
+    std::vector<juce::ValueTree> history;
+    juce::Random dice;
 
     texturr::Lfo lfo;
     texturr::Follower follower;

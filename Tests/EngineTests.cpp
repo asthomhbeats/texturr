@@ -1,5 +1,7 @@
 // Pruebas offline del motor, sin JUCE ni DAW.
+#include "dsp/Delay.h"
 #include "dsp/GrainEngine.h"
+#include "dsp/Reverb.h"
 #include "dsp/Modulators.h"
 
 #include <cmath>
@@ -189,5 +191,56 @@ int main()
         inRange = inRange && e >= 0.0f && e <= 1.0f;
     }
     check (inRange, "moduladores en rango");
+
+    // 10. La irregularidad no cambia la densidad media
+    engine.reset();
+    auto loose = basic (20.0f, 30.0f, 1.0f);
+    loose.jitter = 1.0f;
+    const unsigned before = engine.spawnCount();
+    for (int i = 0; i < 60 * 48000; ++i)
+        engine.process (0.0f, 0.0f, loose, l, r);
+    const unsigned born = engine.spawnCount() - before;
+    std::printf ("granos en 60 s con jitter: %u\n", born);
+    check (born > 1700 && born < 1900, "densidad media estable");
+
+    // 11. Delay y reverb: estables al maximo y sus colas se apagan
+    for (int style = 0; style < 3; ++style)
+    {
+        texturr::Delay d;
+        d.prepare (sr);
+        texturr::DelayParams dp;
+        dp.style = style;
+        dp.feedback = 0.95f;
+        dp.wow = 1.0f;
+        dp.pingPong = style == 1;
+        float top = 0.0f;
+        for (int i = 0; i < 20 * 48000; ++i)
+        {
+            const float x = i < 48000 ? static_cast<float> (std::sin (0.04 * i)) : 0.0f;
+            d.process (x, x, dp, l, r);
+            top = std::fmax (top, std::fabs (l));
+        }
+        check (std::isfinite (top) && top > 0.05f && top < 4.0f, "delay acotado");
+    }
+    for (int mode = 0; mode < 3; ++mode)
+        for (int colour = 0; colour < 3; ++colour)
+        {
+            texturr::Reverb v;
+            v.prepare (sr);
+            texturr::ReverbParams rp;
+            rp.mode = mode;
+            rp.colour = colour;
+            rp.decaySeconds = 2.0f;
+            rp.modulation = 1.0f;
+            float early = 0.0f, late = 0.0f;
+            for (int i = 0; i < 8 * 48000; ++i)
+            {
+                const float x = i < 4800 ? static_cast<float> (std::sin (0.04 * i)) : 0.0f;
+                v.process (x, x, rp, l, r);
+                if (i < 48000)      early = std::fmax (early, std::fabs (l));
+                if (i > 6 * 48000)  late = std::fmax (late, std::fabs (l));
+            }
+            check (early > 0.01f && early < 3.0f && late < 0.002f, "reverb suena y decae");
+        }
     return 0;
 }
