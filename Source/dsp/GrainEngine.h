@@ -12,6 +12,10 @@
 namespace texturr
 {
 
+// cloud: nube de granos; loop: repite trozos al tempo; glitch: ademas los
+// trastoca al azar (subdivide, invierte, cambia de octava, frena)
+enum class LayerMode { cloud, loop, glitch };
+
 // Valores de entrada del motor. Los de grano se leen al nacer cada grano.
 struct GrainParams
 {
@@ -33,6 +37,11 @@ struct GrainParams
     bool  freeze        = false;     // deja de grabar el buffer
     bool  externalClock = false; // true: los granos nacen solo con trigger
     bool  trigger       = false;
+    float smooth        = 0.0f;      // cloud: solapamiento minimo = 4 x smooth
+    LayerMode mode      = LayerMode::cloud;
+    float sliceMs       = 250.0f;    // loop/glitch: duracion de cada trozo
+    int   repeats       = 4;         // loop/glitch: veces que se repite un trozo
+    float chance        = 0.5f;      // glitch: probabilidad de trastocarlo
 };
 
 // Datos del ultimo grano nacido, para la visualizacion
@@ -72,9 +81,13 @@ private:
         float  taper    = 1.0f;    // fraccion del grano dedicada a los fundidos
         int    age      = 0;
         int    duration = 1;
+        int    fade     = 0;       // > 0: trozo con fundidos fijos (loop/glitch)
+        bool   stops    = false;   // frenada de cinta
     };
 
     void  spawn (const GrainParams& params);
+    void  slice (const GrainParams& params);          // reloj de loop/glitch
+    void  spawnSlice (const GrainParams& params);
     float random();                      // [0, 1)
     float read (const std::vector<float>& data, double pos) const;
     float window (double phase, double taper) const;
@@ -92,6 +105,17 @@ private:
     unsigned seed = 0x1234567u;
     unsigned spawns = 0;
     SpawnInfo last;
+
+    // Estado de loop/glitch
+    struct Slice
+    {
+        bool     running = false;
+        double   created = 0.0;      // cabeza de escritura al capturar (sin modulo)
+        double   start = 0.0, length = 0.0;
+        int      used = 0, division = 1, kind = 0;
+        int      since = 0, period = 1;
+    } current;
+    double written = 0.0;                // muestras grabadas
 
     Biquad highPass, lowPass;            // filtros del lazo de realimentacion
     float lastHp = -1.0f, lastLp = -1.0f;

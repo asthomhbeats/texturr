@@ -2,6 +2,8 @@
 #include "dsp/Delay.h"
 #include "dsp/GrainEngine.h"
 #include "dsp/Reverb.h"
+#include "dsp/Chorus.h"
+#include "dsp/StepSequencer.h"
 #include "dsp/Modulators.h"
 
 #include <cmath>
@@ -242,5 +244,82 @@ int main()
             }
             check (early > 0.01f && early < 3.0f && late < 0.002f, "reverb suena y decae");
         }
+    // 12. Loop sobre senal constante: los trozos se encadenan sin huecos ni saltos
+    for (float shape : { 0.0f, 1.0f })
+    {
+        engine.reset();
+        GrainParams p;
+        p.mode = texturr::LayerMode::loop;
+        p.sliceMs = 125.0f;
+        p.shape = shape;
+        float low = 10.0f, high = 0.0f;
+        for (int i = 0; i < 3 * 48000; ++i)
+        {
+            engine.process (0.5f, 0.5f, p, l, r);
+            if (i > 48000) { low = std::fmin (low, l); high = std::fmax (high, l); }
+        }
+        std::printf ("loop shape %.0f: min %.3f max %.3f\n", shape, low, high);
+        check (low > 0.49f && high < 0.51f, "loop sin huecos");
+    }
+    // 13. Glitch a tope: finito, acotado y con sonido
+    {
+        engine.reset();
+        GrainParams p;
+        p.mode = texturr::LayerMode::glitch;
+        p.chance = 1.0f;
+        p.pitchRandom = 24.0f;
+        p.reverse = 0.5f;
+        p.feedback = 0.95f;
+        float top = 0.0f;
+        for (int i = 0; i < 30 * 48000; ++i)
+        {
+            const float x = static_cast<float> (0.5 * std::sin (0.031 * i));
+            p.freeze = i > 20 * 48000;
+            engine.process (x, x, p, l, r);
+            top = std::fmax (top, std::fabs (l));
+        }
+        check (std::isfinite (top) && top > 0.1f && top < 3.0f, "glitch acotado");
+    }
+    // 14. Secuenciador: cada efecto es finito, no salta y con el paso vacio no toca nada
+    for (int fx = 0; fx < static_cast<int> (texturr::StepFx::count); ++fx)
+    {
+        texturr::StepSequencer seq;
+        seq.prepare (sr);
+        std::array<texturr::StepFx, 16> pattern {};
+        pattern.fill (static_cast<texturr::StepFx> (fx));
+        constexpr double step = 6000.0;
+        float jump = 0.0f, previous = 0.0f, changed = 0.0f;
+        for (int i = 0; i < 4 * 48000; ++i)
+        {
+            const float x = static_cast<float> (0.5 * std::sin (0.02 * i) * std::exp (-std::fmod (i / 6000.0, 1.0)));
+            float a = x, b = x;
+            seq.process (a, b, i / step, step, pattern, 1.0f);
+            if (i > 12000)
+            {
+                if (fx != static_cast<int> (texturr::StepFx::crush))
+                    jump = std::fmax (jump, std::fabs (a - previous));
+                changed = std::fmax (changed, std::fabs (a - x));
+            }
+            previous = a;
+        }
+        std::printf ("paso %d: salto %.3f cambio %.3f\n", fx, jump, changed);
+        check (std::isfinite (previous) && jump < 0.35f && (fx == 0 ? changed == 0.0f : changed > 0.02f),
+               "efecto de paso");
+    }
+    // 15. Chorus: estereo distinto en cada lado y acotado
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        texturr::Chorus chorus;
+        chorus.prepare (sr);
+        float top = 0.0f, side = 0.0f;
+        for (int i = 0; i < 4 * 48000; ++i)
+        {
+            float a = static_cast<float> (0.5 * std::sin (0.05 * i)), b = a;
+            chorus.process (a, b, mode, 1.0f);
+            top = std::fmax (top, std::fabs (a));
+            side = std::fmax (side, std::fabs (a - b));
+        }
+        check (top < 1.2f && side > 0.02f, "chorus estereo");
+    }
     return 0;
 }

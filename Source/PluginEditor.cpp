@@ -96,7 +96,8 @@ void ui::LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     const juce::PathStrokeType stroke (thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
     g.setColour (theme[Theme::line]);
     g.strokePath (track, stroke);
-    g.setColour (slider.findColour (juce::Slider::rotarySliderFillColourId));
+    g.setColour (slider.findColour (juce::Slider::rotarySliderFillColourId)
+                     .withAlpha (slider.isEnabled() ? 1.0f : 0.25f));
     g.strokePath (value, stroke);
 
     g.setColour (theme[Theme::knob].contrasting (0.85f));
@@ -348,7 +349,7 @@ MainView::MainView (TexturrProcessor& owner)
                                                                         &stage })
         addAndMakeVisible (c);
 
-    const char* tabNames[] = { "Layer A", "Layer B", "Layer C", "Effects", "Modulation" };
+    const char* tabNames[] = { "Layer A", "Layer B", "Layer C", "Effects", "Modulation", "Steps" };
     for (int t = 0; t < numPages; ++t)
     {
         auto& tab = tabs[static_cast<size_t> (t)];
@@ -358,10 +359,11 @@ MainView::MainView (TexturrProcessor& owner)
     }
     for (auto& k : knobs)
         addChildComponent (k);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &layerOn, &more, &voices, &move, &sync,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &layerOn, &more, &voices, &mode, &move, &sync,
                                                                         &scale, &filter, &slope, &delayStyle,
                                                                         &delaySync, &reverbMode, &reverbColour,
-                                                                        &delayOn, &reverbOn, &pingPong })
+                                                                        &delayOn, &reverbOn, &pingPong,
+                                                                        &chorusOn, &chorusMode, &chorusKnob })
         addChildComponent (c);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &driveKnob, &mixKnob, &outputKnob })
         addAndMakeVisible (c);
@@ -372,12 +374,23 @@ MainView::MainView (TexturrProcessor& owner)
         fxKnobs[static_cast<size_t> (i)].attach (state, p::fx[i].id, p::fx[i].name);
     }
     delayStyle.attach (state, "dl_style", "Character");
-    delaySync.attach (state, "dl_sync", "Sync");
+    chorusMode.attach (state, "ch_mode", "Mode");
+    chorusKnob.attach (state, "ch_amount", "Chorus");
+    delaySync.onClick = [this]
+    {
+        auto* parameter = processor.apvts.getParameter ("dl_sync");
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (delaySync.getToggleState() ? 3.0f : 0.0f));
+        parameter->endChangeGesture();
+        updateDelayTime();
+    };
+    stepPanel = std::make_unique<ui::StepPanel> (processor, look.theme);
+    addChildComponent (*stepPanel);
     reverbMode.attach (state, "rv_mode", "Mode");
     reverbColour.attach (state, "rv_colour", "Colour");
     const std::pair<juce::ToggleButton*, const char*> switches[] = {
-        { &delayOn, "dl_on" }, { &reverbOn, "rv_on" }, { &pingPong, "dl_pingpong" } };
-    for (size_t i = 0; i < 3; ++i)
+        { &delayOn, "dl_on" }, { &reverbOn, "rv_on" }, { &pingPong, "dl_pingpong" }, { &chorusOn, "ch_on" } };
+    for (size_t i = 0; i < 4; ++i)
         fxButtons[i] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
             state, switches[i].second, *switches[i].first);
 
@@ -421,9 +434,11 @@ MainView::MainView (TexturrProcessor& owner)
     mixKnob.attach (state, "mix", "Mix");
     outputKnob.attach (state, "output", "Output");
 
+    more.onClick = [this] { updateVisibility(); resized(); };
     addChildComponent (saveDialog);
     addChildComponent (themeEditor);
     attachLayer (0);
+    updateDelayTime();
     showPage (layerA);
     refreshHeader();
     setSize (designWidth, designHeight);
@@ -439,7 +454,9 @@ MainView::~MainView()
     layerOnAttachment.reset();
     for (auto& k : knobs) k.attachment.reset();
     for (auto* k : { &voices, &driveKnob, &mixKnob, &outputKnob }) k->attachment.reset();
-    for (auto* c : { &move, &sync, &scale, &filter, &slope, &delayStyle, &delaySync, &reverbMode, &reverbColour })
+    stepPanel.reset();
+    chorusKnob.attachment.reset();
+    for (auto* c : { &mode, &move, &sync, &scale, &filter, &slope, &delayStyle, &chorusMode, &reverbMode, &reverbColour })
         c->attachment.reset();
     for (auto& k : fxKnobs) k.attachment.reset();
     for (auto& b : fxButtons) b.reset();
@@ -474,6 +491,7 @@ void MainView::attachLayer (int newLayer)
     }
     voices.slider.setColour (juce::Slider::rotarySliderFillColourId, colour);
     voices.attach (state, p::layerId (layer, "voices"), "Voices");
+    mode.attach (state, p::layerId (layer, "mode"), "Mode");
     move.attach (state, p::layerId (layer, "move"), "Move");
     sync.attach (state, p::layerId (layer, "sync"), "Sync");
     scale.attach (state, p::layerId (layer, "scale"), "Scale");
@@ -491,6 +509,11 @@ void MainView::applyTheme()
     for (auto& k : knobs) lit (k.slider, t[Slot::layers]);
     lit (voices.slider, t[Slot::layers]);
     for (auto& k : fxKnobs) lit (k.slider, t[Slot::effects]);
+    lit (chorusKnob.slider, t[Slot::effects]);
+    stepPanel->mixSlider().setColour (juce::Slider::thumbColourId, t[Slot::modulation]);
+    stepPanel->mixSlider().setColour (juce::Slider::trackColourId, t[Slot::modulation]);
+    stepPanel->mixSlider().setColour (juce::Slider::backgroundColourId, t[Slot::line]);
+    stepPanel->onButton().setColour (juce::ToggleButton::tickColourId, t[Slot::modulation].darker (0.45f));
     for (auto* k : { &driveKnob, &mixKnob, &outputKnob }) lit (k->slider, t[Slot::effects]);
     for (auto& panel : mods)
     {
@@ -502,7 +525,7 @@ void MainView::applyTheme()
             i < p::numLayers ? t[Slot::layers] : i == effects ? t[Slot::effects] : t[Slot::modulation]);
     freeze.setColour (juce::TextButton::buttonOnColourId, t[Slot::modulation]);
     layerOn.setColour (juce::ToggleButton::tickColourId, t[Slot::layers].darker (0.45f));
-    for (auto* b : { &delayOn, &reverbOn, &pingPong })
+    for (auto* b : { &delayOn, &reverbOn, &pingPong, &delaySync, &chorusOn })
         b->setColour (juce::ToggleButton::tickColourId, t[Slot::effects].darker (0.45f));
     more.setColour (juce::ToggleButton::tickColourId, t[Slot::text]);
     dice.face = t[Slot::button];
@@ -599,28 +622,109 @@ void MainView::showPage (int newPage)
     repaint();
 }
 
+int MainView::choiceValue (const juce::String& id) const
+{
+    return juce::roundToInt (processor.apvts.getRawParameterValue (id)->load());
+}
+
+void MainView::updateDelayTime()
+{
+    auto& knob = fxKnobs[static_cast<size_t> (p::dlTime)];
+    auto& slider = knob.slider;
+    const int index = choiceValue ("dl_sync");
+    shownDelaySync = index;
+    delaySync.setToggleState (index > 0, juce::dontSendNotification);
+
+    knob.attachment.reset();
+    slider.onValueChange = nullptr;
+    slider.onDragStart = nullptr;
+    slider.onDragEnd = nullptr;
+    slider.textFromValueFunction = nullptr;
+    slider.valueFromTextFunction = nullptr;
+
+    if (index == 0)
+    {
+        knob.attach (processor.apvts, p::fx[p::dlTime].id, p::fx[p::dlTime].name);
+    }
+    else
+    {
+        constexpr int count = static_cast<int> (std::size (p::delayOrder));
+        int position = 0;
+        for (int i = 0; i < count; ++i)
+            if (p::delayOrder[i] == index)
+                position = i;
+
+        auto* parameter = processor.apvts.getParameter ("dl_sync");
+        slider.setNormalisableRange ({ 0.0, count - 1.0, 1.0 });
+        slider.textFromValueFunction = [] (double v)
+        {
+            return p::delayNames()[p::delayOrder[juce::jlimit (0, count - 1, juce::roundToInt (v))]];
+        };
+        slider.setValue (position, juce::dontSendNotification);
+        slider.updateText();
+        slider.setDoubleClickReturnValue (false, 0.0);
+        slider.onDragStart = [parameter] { parameter->beginChangeGesture(); };
+        slider.onDragEnd = [parameter] { parameter->endChangeGesture(); };
+        slider.onValueChange = [this, parameter, &slider]
+        {
+            const int chosen = p::delayOrder[juce::jlimit (0, count - 1, juce::roundToInt (slider.getValue()))];
+            shownDelaySync = chosen;
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (static_cast<float> (chosen)));
+        };
+    }
+    knob.repaint();
+}
+
 void MainView::updateVisibility()
 {
     const bool onLayer = page < p::numLayers, extra = onLayer && more.getToggleState();
     const bool basic = onLayer && ! extra;
+    shownMode = choiceValue (p::layerId (layer, "mode"));
+    shownSync = choiceValue (p::layerId (layer, "sync"));
+    const bool cloud = shownMode == 0, glitch = shownMode == 2;
 
     layerOn.setVisible (onLayer);
     more.setVisible (onLayer);
-    for (auto c : { p::size, p::density, p::jitter, p::pitch, p::pitchRandom, p::spray, p::level,
-                    p::speed, p::range, p::reverse, p::feedback, p::cutoff })
-        knobs[static_cast<size_t> (c)].setVisible (basic);
-    move.setVisible (basic);
-    for (auto c : { p::shape, p::offset, p::spread, p::feedbackHp, p::feedbackLp, p::reso })
-        knobs[static_cast<size_t> (c)].setVisible (extra);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &voices, &sync, &scale, &filter, &slope })
+    for (auto& k : knobs)
+        k.setVisible (false);
+    auto show = [this] (std::initializer_list<p::Cont> list)
+    {
+        for (auto c : list)
+            knobs[static_cast<size_t> (c)].setVisible (true);
+    };
+    if (basic)
+    {
+        show ({ p::size, p::pitch, p::pitchRandom, p::spray, p::level, p::reverse, p::feedback, p::cutoff });
+        if (cloud)
+            show ({ p::density, p::smoothing, p::jitter, p::speed, p::range });
+        else
+            show ({ p::repeats, p::shape, p::spread });
+        if (glitch)
+            show ({ p::chance });
+    }
+    if (extra)
+        show ({ p::offset, p::spread, p::shape, p::feedbackHp, p::feedbackLp, p::reso });
+
+    // Con Sync puesto, el tempo manda sobre estos
+    knobs[static_cast<size_t> (p::size)].setEnabled (cloud || shownSync == 0);
+    knobs[static_cast<size_t> (p::density)].setEnabled (shownSync == 0);
+
+    mode.setVisible (basic);
+    move.setVisible (basic && cloud);
+    sync.setVisible (extra || (basic && ! cloud));
+    scale.setVisible (extra || (basic && ! cloud));
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &voices, &filter, &slope })
         c->setVisible (extra);
 
     const bool fxPage = page == effects;
     for (auto& k : fxKnobs) k.setVisible (fxPage);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &delayStyle, &delaySync, &reverbMode,
                                                                         &reverbColour, &delayOn, &reverbOn,
-                                                                        &pingPong })
+                                                                        &pingPong, &chorusOn, &chorusMode,
+                                                                        &chorusKnob })
         c->setVisible (fxPage);
+
+    stepPanel->setVisible (page == stepsPage);
 
     const bool modPage = page == modulation;
     for (int m = 0; m < p::numMods; ++m)
@@ -642,10 +746,10 @@ void MainView::chooseFile (const juce::String& title, const juce::String& patter
                                 std::function<void (const juce::File&)> done)
 {
     chooser = std::make_unique<juce::FileChooser> (title, juce::File(), pattern);
-    const int mode = juce::FileBrowserComponent::canSelectFiles
+    const int flags = juce::FileBrowserComponent::canSelectFiles
                     | (saving ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
                               : juce::FileBrowserComponent::openMode);
-    chooser->launchAsync (mode, [done] (const juce::FileChooser& fc)
+    chooser->launchAsync (flags, [done] (const juce::FileChooser& fc)
     {
         if (fc.getResult() != juce::File())
             done (fc.getResult());
@@ -673,6 +777,17 @@ void MainView::filesDropped (const juce::StringArray& files, int, int)
 void MainView::timerCallback()
 {
     stage.advance (1.0f / 30.0f);
+
+    // Cambios hechos por automatizacion, presets o el dado
+    if (choiceValue ("dl_sync") != shownDelaySync)
+        updateDelayTime();
+    if (choiceValue (p::layerId (layer, "mode")) != shownMode || choiceValue (p::layerId (layer, "sync")) != shownSync)
+    {
+        updateVisibility();
+        resized();
+    }
+    if (page == stepsPage)
+        stepPanel->refresh();
 }
 
 void MainView::paint (juce::Graphics& g)
@@ -682,14 +797,15 @@ void MainView::paint (juce::Graphics& g)
 
     g.setColour (look.theme[Slot::panel]);
     g.fillRoundedRectangle (outArea.toFloat(), 14.0f);
-    if (page != modulation)
+    if (page != modulation && page != stepsPage)
         g.fillRoundedRectangle (panelArea.toFloat(), 14.0f);
 
     const int x = panelArea.getX(), y = panelArea.getY();
     if (page == effects)
     {
         g.setColour (look.theme[Slot::line]);
-        g.fillRect (x + 16, y + 141, panelArea.getWidth() - 32, 1);
+        g.fillRect (x + 16, y + 94, panelArea.getWidth() - 32, 1);
+        g.fillRect (x + 16, y + 188, panelArea.getWidth() - 32, 1);
     }
     if (page == modulation)
     {
@@ -738,37 +854,63 @@ void MainView::resized()
     {
         return juce::Rectangle<int> (x + 8 + column * 122, y + 14 + row * 134, 118, 120);
     };
-    const p::Cont top[] = { p::size, p::density, p::jitter, p::pitch, p::pitchRandom, p::spray, p::level };
+    const bool slicing = shownMode > 0;
+    const p::Cont third = shownMode == 2 ? p::chance : shownMode == 1 ? p::spread : p::smoothing;
+    const p::Cont top[] = { p::size, slicing ? p::repeats : p::density, third, p::pitch, p::pitchRandom,
+                            p::spray, p::level };
     for (int i = 0; i < 7; ++i)
         knob (top[i]).setBounds (big (i, 0));
-    move.setBounds (big (0, 1).withSizeKeepingCentre (108, 42));
-    const p::Cont bottom[] = { p::speed, p::range, p::reverse, p::feedback, p::cutoff };
-    for (int i = 0; i < 5; ++i)
-        knob (bottom[i]).setBounds (big (i + 1, 1));
+
+    auto slot = [&big] (int column, int row) { return big (column, row).withSizeKeepingCentre (108, 42); };
+    mode.setBounds (slot (0, 1).translated (0, -26));
+    move.setBounds (slot (0, 1).translated (0, 26));
+    if (! slicing)
+    {
+        const p::Cont bottom[] = { p::jitter, p::speed, p::range, p::reverse, p::feedback, p::cutoff };
+        for (int i = 0; i < 6; ++i)
+            knob (bottom[i]).setBounds (big (i + 1, 1));
+    }
+    else
+    {
+        sync.setBounds (slot (0, 1).translated (0, 26));
+        const p::Cont bottom[] = { p::shape, p::reverse, p::feedback, p::cutoff };
+        for (int i = 0; i < 4; ++i)
+            knob (bottom[i]).setBounds (big (i + 1, 1));
+        if (shownMode == 2)
+            knob (p::spread).setBounds (big (5, 1));
+        scale.setBounds (slot (6, 1));
+    }
 
     // "More": el resto
-    const p::Cont rest[] = { p::offset, p::spread, p::shape, p::feedbackHp, p::feedbackLp, p::reso };
-    for (int i = 0; i < 6; ++i)
-        knob (rest[i]).setBounds (big (i, 0));
+    if (more.getToggleState())
+    {
+        const p::Cont rest[] = { p::offset, p::spread, p::shape, p::feedbackHp, p::feedbackLp, p::reso };
+        for (int i = 0; i < 6; ++i)
+            knob (rest[i]).setBounds (big (i, 0));
+        juce::Component* combos[] = { &sync, &scale, &filter, &slope };
+        for (int i = 0; i < 4; ++i)
+            combos[i]->setBounds (slot (i, 1));
+    }
     voices.setBounds (big (6, 0));
-    juce::Component* combos[] = { &sync, &scale, &filter, &slope };
-    for (int i = 0; i < 4; ++i)
-        combos[i]->setBounds (big (i, 1).withSizeKeepingCentre (108, 42));
 
-    // Efectos: delay arriba, reverb abajo
-    delayOn.setBounds (x + 16, y + 30, 100, 26);
-    pingPong.setBounds (x + 16, y + 66, 110, 26);
-    reverbOn.setBounds (x + 16, y + 188, 100, 26);
-    delayStyle.setBounds (x + 134, y + 28, 100, 42);
-    delaySync.setBounds (x + 134, y + 80, 100, 42);
-    reverbMode.setBounds (x + 134, y + 168, 100, 42);
-    reverbColour.setBounds (x + 134, y + 220, 100, 42);
+    // Efectos: delay, reverb y chorus, una fila cada uno
+    delayOn.setBounds (x + 16, y + 18, 100, 26);
+    pingPong.setBounds (x + 16, y + 52, 112, 26);
+    delayStyle.setBounds (x + 134, y + 6, 100, 42);
+    delaySync.setBounds (x + 134, y + 58, 100, 26);
+    reverbOn.setBounds (x + 16, y + 128, 100, 26);
+    reverbMode.setBounds (x + 134, y + 98, 100, 42);
+    reverbColour.setBounds (x + 134, y + 142, 100, 42);
+    chorusOn.setBounds (x + 16, y + 222, 100, 26);
+    chorusMode.setBounds (x + 134, y + 214, 100, 42);
+    chorusKnob.setBounds (x + 252, y + 191, 118, 90);
     for (int i = 0; i < p::numFx; ++i)
     {
         const bool isReverb = i >= p::rvDecay;
         const int column = isReverb ? i - p::rvDecay : i;
-        fxKnobs[static_cast<size_t> (i)].setBounds (x + 252 + column * 122, y + (isReverb ? 154 : 14), 118, 114);
+        fxKnobs[static_cast<size_t> (i)].setBounds (x + 252 + column * 122, y + (isReverb ? 97 : 3), 118, 90);
     }
+    stepPanel->setBounds (panelArea);
 
     // Moduladores
     const int width = (panelArea.getWidth() - 3 * 8) / 4;

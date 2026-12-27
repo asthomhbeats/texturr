@@ -35,4 +35,7 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 - Captura y prueba de presets: cmake -DTEXTURR_SNAPSHOT=ON, ejecutar texturr_snapshot salida.png.
 - Delay y reverb propios, despues de las capas (delay -> reverb).
 - Pantalla: onda grande con los granos; controles por paginas.
-- Pendiente: secuenciador de pasos.
+- Cadena: capas -> drive -> Mix (potencia constante) -> pasos -> chorus -> delay -> reverb -> salida.
+- Modos por capa: Cloud, Loop, Glitch. Secuenciador de 16 pasos, un efecto por paso.
+- Chorus estilo Juno-60: I 0.513 Hz, II 0.863 Hz, I+II 9.75 Hz (cifras de mediciones publicadas).
+- Demo de audio sin DAW: texturr_snapshot --demo salida.wav

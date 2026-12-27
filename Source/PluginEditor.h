@@ -4,6 +4,7 @@
 
 #include "Panels.h"
 #include "PluginProcessor.h"
+#include "StepPanel.h"
 
 #include <array>
 #include <deque>
@@ -104,7 +105,7 @@ public:
     void filesDropped (const juce::StringArray&, int, int) override;
 
 private:
-    enum Page { layerA, layerB, layerC, effects, modulation, numPages };
+    enum Page { layerA, layerB, layerC, effects, modulation, stepsPage, numPages };
 
 public:
     void showPage (int);
@@ -120,6 +121,8 @@ private:
     void chooseFile (const juce::String& title, const juce::String& pattern, bool save,
                      std::function<void (const juce::File&)>);
     void refreshHeader();
+    int choiceValue (const juce::String& id) const;
+    void updateDelayTime();             // la perilla Time pasa a figuras si va al tempo
 
     TexturrProcessor& processor;
     texturr::ui::LookAndFeel look;
@@ -140,12 +143,16 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> layerOnAttachment;
     std::array<texturr::ui::Knob, texturr::params::numCont> knobs;
     texturr::ui::Knob voices;
-    texturr::ui::Choice move, sync, scale, filter, slope;
+    texturr::ui::Choice mode, move, sync, scale, filter, slope;
 
     std::array<texturr::ui::Knob, texturr::params::numFx> fxKnobs;
-    texturr::ui::Choice delayStyle, delaySync, reverbMode, reverbColour;
+    texturr::ui::Choice delayStyle, reverbMode, reverbColour, chorusMode;
+    texturr::ui::Knob chorusKnob;
+    juce::ToggleButton delaySync { "Sync" }, chorusOn { "Chorus" };
+    int shownDelaySync = -1, shownMode = -1, shownSync = -1;
     juce::ToggleButton delayOn { "Delay" }, reverbOn { "Reverb" }, pingPong { "Ping-pong" };
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 3> fxButtons;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 4> fxButtons;
+    std::unique_ptr<texturr::ui::StepPanel> stepPanel;
 
     struct ModPanel
     {

@@ -23,6 +23,7 @@ TexturrProcessor::TexturrProcessor()
         layer.slope      = raw (p::layerId (l, "slope"));
         layer.voices     = raw (p::layerId (l, "voices"));
         layer.move       = raw (p::layerId (l, "move"));
+        layer.mode       = raw (p::layerId (l, "mode"));
         layer.engine.setSeed (0x1234567u + 7919u * static_cast<unsigned> (l));
     }
 
@@ -42,6 +43,10 @@ TexturrProcessor::TexturrProcessor()
     delayPingPong = raw ("dl_pingpong");
     reverbOn = raw ("rv_on");    reverbMode = raw ("rv_mode");   reverbColour = raw ("rv_colour");
 
+    chorusOn = raw ("ch_on");    chorusMode = raw ("ch_mode");   chorusAmount = raw ("ch_amount");
+    stepsOn = raw ("sq_on");     stepsRate = raw ("sq_rate");    stepsMix = raw ("sq_mix");
+    for (int i = 0; i < texturr::StepSequencer::numSteps; ++i)
+        steps[static_cast<size_t> (i)] = raw (p::stepId (i));
     lfoWave = raw ("m1_wave");     lfoSync = raw ("m1_sync");       lfoRate = raw ("m1_rate");
     envAttack = raw ("m2_attack"); envRelease = raw ("m2_release");
     randRate = raw ("m3_rate");    randSmooth = raw ("m3_smooth");
@@ -71,6 +76,10 @@ void TexturrProcessor::prepareToPlay (double sampleRate, int)
             start (route.smooth);
     delay.prepare (sampleRate);
     reverb.prepare (sampleRate);
+    chorus.prepare (sampleRate);
+    sequencer.prepare (sampleRate);
+    start (chorusLevel);
+    start (stepsLevel);
     for (auto& s : fxSmooth)
         start (s);
     start (delayGate);
@@ -93,6 +102,10 @@ void TexturrProcessor::reset()
     }
     delay.reset();
     reverb.reset();
+    chorus.reset();
+    sequencer.reset();
+    freeSteps = 0.0;
+    currentStep.store (-1);
     for (size_t l = 0; l < layers.size(); ++l)
     {
         layers[l].scan = 0.0;
@@ -133,6 +146,8 @@ void TexturrProcessor::updateTargets()
     mix.setTargetValue (mixValue->load());
     output.setTargetValue (juce::Decibels::decibelsToGain (outputValue->load()));
     macroSmooth.setTargetValue (macro->load());
+    chorusLevel.setTargetValue (chorusOn->load() > 0.5f ? chorusAmount->load() : 0.0f);
+    stepsLevel.setTargetValue (stepsOn->load() > 0.5f ? stepsMix->load() : 0.0f);
 }
 
 // Cada 16 muestras: suma la modulacion y recalcula los coeficientes
@@ -186,6 +201,10 @@ void TexturrProcessor::updateControl (Layer& layer, const std::array<float, p::n
     g.feedbackHp = v[p::feedbackHp];   g.feedbackLp = v[p::feedbackLp];
     g.scale = static_cast<texturr::Scale> (juce::roundToInt (layer.scale->load()));
     g.voiceLimit = layer.on->load() > 0.5f ? juce::roundToInt (layer.voices->load()) : 0;
+    g.smooth = v[p::smoothing];
+    g.mode = static_cast<texturr::LayerMode> (juce::roundToInt (layer.mode->load()));
+    g.repeats = juce::roundToInt (v[p::repeats]);
+    g.chance = v[p::chance];
 
     // En el fondo de la escala, Level silencia del todo
     layer.gain = juce::Decibels::decibelsToGain (v[p::level], -48.0f);
@@ -242,6 +261,13 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         layer.grain.freeze = frozen;
         layer.grain.externalClock = rolling && layer.beats > 0.0f;
     }
+
+    // Secuenciador: con el host en marcha sigue su posicion; parado, corre solo
+    const bool stepping = stepsOn->load() > 0.5f;
+    const float stepBeat = p::stepBeats[juce::jlimit (0, 2, juce::roundToInt (stepsRate->load()))];
+    const double stepSamples = stepBeat * 60.0 * sr / bpm;
+    for (size_t i = 0; i < pattern.size(); ++i)
+        pattern[i] = static_cast<texturr::StepFx> (juce::roundToInt (steps[i]->load()));
 
     auto* left = buffer.getWritePointer (0);
     auto* right = channels > 1 ? buffer.getWritePointer (1) : nullptr;
@@ -310,6 +336,10 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 }
             }
 
+            // Loop y glitch: trozo = la division elegida o, en Free, Size
+            grain.sliceMs = layer.beats > 0.0f ? static_cast<float> (60000.0 * layer.beats / bpm)
+                                               : grain.sizeMs;
+
             float outL = 0.0f, outR = 0.0f;
             layer.engine.process (dryL, dryR, grain, outL, outR);
 
@@ -348,16 +378,36 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         macroSmooth.getNextValue();
 
         const float d = drive.getNextValue();
-        wetL = texturr::saturate (wetL, d);
-        wetR = texturr::saturate (wetR, d);
+        // Los granos pierden nivel con las ventanas: se compensa antes de saturar
+        wetL = texturr::saturate (1.6f * wetL, d);
+        wetR = texturr::saturate (1.6f * wetR, d);
 
-        processEffects (wetL, wetR, bpm);
-
+        // Los efectos van despues de Mix: suenan con o sin capas
         const float m = mix.getNextValue();
+        // Mezcla de potencia constante: a media perilla no se hunde el volumen
+        const float dryGain = std::cos (m * juce::MathConstants<float>::halfPi);
+        const float wetGain = std::sin (m * juce::MathConstants<float>::halfPi);
+        float sumL = dryGain * dryL + wetGain * wetL;
+        float sumR = dryGain * dryR + wetGain * wetR;
+
+        const double position = rolling ? (ppq + i * ppqPerSample) / stepBeat : freeSteps;
+        freeSteps = position + 1.0 / stepSamples;
+        sequencer.process (sumL, sumR, position, stepSamples, pattern, stepsLevel.getNextValue());
+        if (control)
+            currentStep.store (stepping ? static_cast<int> (static_cast<long long> (std::floor (position)) & 15) : -1);
+
+        const float c = chorusLevel.getNextValue();
+        float chL = sumL, chR = sumR;
+        chorus.process (chL, chR, juce::roundToInt (chorusMode->load()), c);
+        sumL = chL;
+        sumR = chR;
+
+        processEffects (sumL, sumR, bpm);
+
         const float out = output.getNextValue();
-        left[i] = out * (dryL + m * (wetL - dryL));
+        left[i] = out * (right != nullptr ? sumL : 0.5f * (sumL + sumR));
         if (right != nullptr)
-            right[i] = out * (dryR + m * (wetR - dryR));
+            right[i] = out * sumR;
 
         scopePeak = juce::jmax (scopePeak, std::abs (dryL), std::abs (dryR));
         if (++scopeCount >= static_cast<int> (sr * 0.01) && ! frozen)
@@ -373,7 +423,7 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     sampleInUse.store (nullptr);
 }
 
-// Delay y despues reverb, sobre la suma de las capas
+// Delay y despues reverb, sobre toda la senal
 void TexturrProcessor::processEffects (float& left, float& right, double bpm)
 {
     std::array<float, p::numFx> v {};
@@ -381,7 +431,7 @@ void TexturrProcessor::processEffects (float& left, float& right, double bpm)
         v[i] = fxSmooth[i].getNextValue();
 
     texturr::DelayParams d;
-    const float beats = p::delayBeats[juce::jlimit (0, 5, juce::roundToInt (delaySync->load()))];
+    const float beats = p::delayBeats[juce::jlimit (0, 9, juce::roundToInt (delaySync->load()))];
     d.timeMs = beats > 0.0f ? static_cast<float> (60000.0 * beats / bpm) : v[p::dlTime];
     d.feedback = v[p::dlFeedback];
     d.toneHz = v[p::dlTone];
@@ -449,7 +499,22 @@ void TexturrProcessor::randomise()
         set (id ("feedback"), between (0.0f, 0.55f));
         set (id ("cutoff"), 1200.0f * std::pow (13.0f, dice.nextFloat()));
         set (id ("level"), l == 0 ? 0.0f : between (-10.0f, -3.0f));
+        const float mode = oneOf ({ 0.0f, 0.0f, 1.0f, 2.0f, 2.0f });
+        set (id ("mode"), mode);
+        set (id ("smooth"), between (0.4f, 0.9f));
+        set (id ("repeats"), oneOf ({ 2.0f, 3.0f, 4.0f, 4.0f, 8.0f }));
+        set (id ("chance"), between (0.25f, 0.85f));
+        if (mode > 0.0f)   // los trozos suenan mejor a tempo
+        {
+            set (id ("sync"), oneOf ({ 1.0f, 2.0f, 2.0f, 4.0f }));
+            set (id ("shape"), between (0.4f, 0.95f));
+        }
     }
+    set ("ch_on", dice.nextFloat() < 0.35f ? 1.0f : 0.0f);
+    set ("ch_mode", static_cast<float> (dice.nextInt (2)));
+    set ("sq_on", dice.nextFloat() < 0.5f ? 1.0f : 0.0f);
+    for (int i = 0; i < texturr::StepSequencer::numSteps; ++i)
+        set (p::stepId (i), i > 0 && dice.nextFloat() < 0.3f ? static_cast<float> (1 + dice.nextInt (9)) : 0.0f);
     set ("dl_on", dice.nextFloat() < 0.5f ? 1.0f : 0.0f);
     set ("dl_sync", static_cast<float> (1 + dice.nextInt (4)));
     set ("dl_feedback", between (0.25f, 0.65f));

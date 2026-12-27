@@ -4,10 +4,12 @@
 
 #include "Parameters.h"
 #include "dsp/Biquad.h"
+#include "dsp/Chorus.h"
 #include "dsp/Delay.h"
 #include "dsp/GrainEngine.h"
 #include "dsp/Modulators.h"
 #include "dsp/Reverb.h"
+#include "dsp/StepSequencer.h"
 
 #include <array>
 
@@ -57,6 +59,7 @@ public:
     juce::String getAudioName() const;
     int readGrainEvents (GrainEvent* out, int maxEvents);
     float scopeValue (int ageInPoints) const;
+    int getCurrentStep() const { return currentStep.load(); }   // -1 = secuenciador apagado
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -77,6 +80,7 @@ private:
         std::atomic<float>* slope = nullptr;
         std::atomic<float>* voices = nullptr;
         std::atomic<float>* move = nullptr;
+        std::atomic<float>* mode = nullptr;
         texturr::RandomWalk wander;
         double scan = 0.0;
         Linear gate;
@@ -110,6 +114,19 @@ private:
 
     void processEffects (float& left, float& right, double bpm);
 
+    texturr::Chorus chorus;
+    texturr::StepSequencer sequencer;
+    std::array<std::atomic<float>*, texturr::StepSequencer::numSteps> steps {};
+    std::array<texturr::StepFx, texturr::StepSequencer::numSteps> pattern {};
+    std::atomic<float>* chorusOn;
+    std::atomic<float>* chorusMode;
+    std::atomic<float>* chorusAmount;
+    std::atomic<float>* stepsOn;
+    std::atomic<float>* stepsRate;
+    std::atomic<float>* stepsMix;
+    Linear chorusLevel, stepsLevel;
+    double freeSteps = 0.0;
+    std::atomic<int> currentStep { -1 };
     texturr::Delay delay;
     texturr::Reverb reverb;
     std::array<std::atomic<float>*, texturr::params::numFx> fxRaw {};

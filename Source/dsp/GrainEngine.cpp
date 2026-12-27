@@ -33,6 +33,8 @@ void GrainEngine::reset()
     for (auto& v : voices)
         v.active = false;
     writePos = 0;
+    written = 0.0;
+    current = {};
     nextSpawn = 1.0;
     spawnPhase = 1.0;   // el primer grano nace en la primera muestra
     seed = startSeed;
@@ -67,6 +69,10 @@ void GrainEngine::spawn (const GrainParams& p)
             continue;
 
         v.duration = std::max (2, static_cast<int> (p.sizeMs * 0.001 * sr));
+        if (p.smooth > 0.0f)   // alarga los granos para que no queden huecos
+            v.duration = std::max (v.duration, static_cast<int> (std::min (2.0, 4.0 * p.smooth / p.density) * sr));
+        v.fade = 0;
+        v.stops = false;
         v.age = 0;
 
         float semis = p.pitch + p.pitchRandom * (2.0f * random() - 1.0f);
@@ -100,6 +106,97 @@ void GrainEngine::spawn (const GrainParams& p)
 
         v.active = true;
         last = { static_cast<float> (lookback / sr), semis, static_cast<float> (d / sr) };
+        ++spawns;
+        return;
+    }
+}
+
+void GrainEngine::slice (const GrainParams& p)
+{
+    const int period = std::max (64, static_cast<int> (std::clamp (p.sliceMs * 0.001, 0.02, 1.2) * sr));
+    const bool boundary = p.externalClock ? p.trigger
+                                          : (! current.running || current.since >= current.period);
+    if (boundary)
+    {
+        current.period = period;
+        current.since = 0;
+        const double size = static_cast<double> (mask + 1);
+        const bool stale = written - current.start > 0.6 * size;
+
+        if (! current.running || current.used >= std::max (1, p.repeats) || stale
+            || std::abs (current.length - period) > 1.0)
+        {
+            // Trozo nuevo. El retardo se redondea a trozos enteros para ir a tempo
+            const double extra = std::round ((p.offsetMs + p.sprayMs * random()) * 0.001 * sr / period) * period;
+            current.created = written;
+            current.start = written - std::min (period + extra, 0.5 * size);
+            current.length = period;
+            current.used = 0;
+            current.running = true;
+        }
+        ++current.used;
+
+        current.kind = 0;
+        current.division = 1;
+        if (p.mode == LayerMode::glitch && random() < p.chance)
+        {
+            current.kind = 1 + static_cast<int> (random() * 5.0f);
+            if (current.kind == 1)                         // tartamudeo
+                current.division = 2 << static_cast<int> (random() * 3.0f);
+        }
+    }
+
+    const int sub = std::max (32, current.period / current.division);
+    if (current.running && current.since % sub == 0 && current.since + sub / 2 < current.period)
+        spawnSlice (p);
+    ++current.since;
+}
+
+void GrainEngine::spawnSlice (const GrainParams& p)
+{
+    if (p.voiceLimit <= 0)
+        return;
+
+    for (auto& v : voices)
+    {
+        if (v.active)
+            continue;
+
+        const int sub = std::max (32, current.period / current.division);
+        // shape 0 = fundidos largos (suave), 1 = cortes secos de 2 ms
+        const double longest = 0.25 * sub, shortest = 0.002 * sr;
+        v.fade = std::max (8, static_cast<int> (std::min (0.5 * sub, longest + (shortest - longest) * p.shape)));
+        v.duration = sub + v.fade;
+        v.age = 0;
+
+        float semis = p.pitch + p.pitchRandom * (2.0f * random() - 1.0f);
+        semis = quantise (semis, p.scale);
+        bool backwards = random() < p.reverse;
+        v.stops = false;
+        if (current.kind == 2) backwards = true;
+        if (current.kind == 3) semis += 12.0f;
+        if (current.kind == 4) semis -= 12.0f;
+        if (current.kind == 5) v.stops = true;
+        semis = std::clamp (semis, -24.0f, 24.0f);
+        const double ratio = std::exp2 (semis / 12.0);
+        v.step = backwards ? -ratio : ratio;
+
+        // Nunca se lee por delante de lo grabado al capturar el trozo
+        const double size = static_cast<double> (mask + 1);
+        double from = backwards ? std::min (current.start + current.length, current.created - 4.0)
+                                : std::min (current.start, current.created - v.duration * ratio - 4.0);
+        from = std::max (from, written - 0.9 * size);
+
+        v.readPos = std::fmod (from, size);
+        if (v.readPos < 0.0)
+            v.readPos += size;
+
+        const double angle = (p.spread * (2.0 * random() - 1.0) + 1.0) * 0.25 * 3.14159265358979323846;
+        v.gainL = static_cast<float> (1.4142135623730951 * std::cos (angle));
+        v.gainR = static_cast<float> (1.4142135623730951 * std::sin (angle));
+
+        v.active = true;
+        last = { static_cast<float> ((written - from) / sr), semis, static_cast<float> (sub / sr) };
         ++spawns;
         return;
     }
@@ -141,14 +238,21 @@ void GrainEngine::process (float inL, float inR, const GrainParams& p,
         right[writePos] = inR + p.feedback * backR;
     }
 
-    if (p.externalClock)
+    if (p.mode != LayerMode::cloud)
     {
+        slice (p);
+        spawnPhase = 1.0;
+    }
+    else if (p.externalClock)
+    {
+        current.running = false;
         if (p.trigger)
             spawn (p);
         spawnPhase = 1.0;   // al volver a modo libre dispara enseguida
     }
     else
     {
+        current.running = false;
         // Intervalo regular con acumulador fraccionario
         if (spawnPhase >= nextSpawn)
         {
@@ -169,11 +273,19 @@ void GrainEngine::process (float inL, float inR, const GrainParams& p,
         if (! v.active)
             continue;
 
-        const float w = window (static_cast<double> (v.age) / v.duration, v.taper);
+        float w;
+        if (v.fade > 0)   // subida y bajada de coseno: dos trozos seguidos suman 1
+        {
+            const int edge = std::min (v.age, v.duration - v.age);
+            w = edge >= v.fade ? 1.0f
+                               : hann[static_cast<std::size_t> (tableSize / 2 * edge / v.fade)];
+        }
+        else
+            w = window (static_cast<double> (v.age) / v.duration, v.taper);
         sumL += w * v.gainL * read (left, v.readPos);
         sumR += w * v.gainR * read (right, v.readPos);
 
-        v.readPos += v.step;
+        v.readPos += v.stops ? v.step * (1.0 - static_cast<double> (v.age) / v.duration) : v.step;
         if (v.readPos >= length)
             v.readPos -= length;
         else if (v.readPos < 0.0)
@@ -185,13 +297,17 @@ void GrainEngine::process (float inL, float inR, const GrainParams& p,
 
     // Compensacion 1/sqrt(N), con N = solapamiento esperado
     const float overlap = std::min (p.density * p.sizeMs * 0.001f, static_cast<float> (p.voiceLimit));
-    const float gain = 1.0f / std::sqrt (std::max (1.0f, overlap));
+    const float gain = p.mode != LayerMode::cloud ? 1.0f
+                     : 1.0f / std::sqrt (std::max (1.0f, std::max (overlap, 4.0f * p.smooth)));
 
     outL = fbL = sumL * gain;
     outR = fbR = sumR * gain;
 
     if (! p.freeze)
+    {
         writePos = (writePos + 1) & mask;
+        written += 1.0;
+    }
 }
 
 } // namespace texturr

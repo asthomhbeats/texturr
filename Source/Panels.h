@@ -84,7 +84,7 @@ public:
     void open (const juce::String& suggested)
     {
         juce::StringArray items { "Mine", "Cloud", "Space", "Chorus", "Tape", "Radio", "Drums", "Rhythm",
-                                  "Motion", "Play" };
+                                  "Motion", "Loop", "Glitch", "Steps", "Play" };
         for (const auto& folder : presetFolder().findChildFiles (juce::File::findDirectories, false))
             items.addIfNotAlreadyThere (folder.getFileName());
         category.clear (juce::dontSendNotification);

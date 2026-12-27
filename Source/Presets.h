@@ -41,6 +41,18 @@ inline constexpr Preset presets[] = {
     { "Motion - Rewinding", "a_move=2 a_speed=1.2 a_range=1800 a_size=140 a_spray=20 dl_on=1 dl_style=1 dl_sync=2 dl_mix=0.4 rv_on=1 rv_mode=1 mix=0.7" },
     { "Motion - Scrub loop", "a_move=1 a_speed=2 a_range=600 a_size=90 a_density=30 a_spray=0 a_jitter=0.1 a_shape=0.5 dl_on=1 dl_sync=4 mix=0.8" },
     { "Motion - Constellation", "a_move=3 a_speed=1.4 a_range=2500 a_size=60 a_density=10 a_jitter=0.9 a_pitchRandom=12 a_scale=5 a_spread=1 dl_on=1 dl_sync=2 dl_feedback=0.55 rv_on=1 rv_mode=2 rv_decay=10 rv_colour=0 rv_mix=0.5 mix=0.7" },
+    // Bucles
+    { "Loop - Eighth echoes", "a_mode=1 a_sync=2 a_repeats=4 a_shape=0.5 a_spread=0.3 mix=0.6 dl_on=1 dl_sync=2 dl_mix=0.25" },
+    { "Loop - Octave ladder", "a_mode=1 a_sync=4 a_repeats=8 a_pitchRandom=12 a_scale=5 a_shape=0.7 a_spread=0.8 b_on=1 b_mode=1 b_sync=1 b_repeats=2 b_pitch=-12 b_level=-6 mix=0.65 rv_on=1 rv_mix=0.3" },
+    { "Loop - Dream repeater", "a_mode=1 a_sync=1 a_repeats=4 a_shape=0 a_feedback=0.45 b_on=1 b_pitch=12 b_size=260 b_density=30 b_smooth=0.9 b_level=-10 mix=0.55 ch_on=1 rv_on=1 rv_decay=7 rv_mix=0.4" },
+    // Glitch
+    { "Glitch - Broken beat", "a_mode=2 a_sync=2 a_chance=0.6 a_repeats=2 a_shape=0.9 a_spread=0.2 mix=0.8" },
+    { "Glitch - Stutter garden", "a_mode=2 a_sync=2 a_chance=0.85 a_repeats=4 a_shape=0.8 a_pitchRandom=12 a_scale=5 a_spread=0.7 mix=0.75 dl_on=1 dl_sync=2 dl_mix=0.3 rv_on=1 rv_mix=0.25" },
+    { "Glitch - Three streams", "a_mode=2 a_sync=2 a_chance=0.5 a_shape=0.8 b_on=1 b_mode=1 b_sync=4 b_repeats=8 b_pitch=12 b_offset=500 b_level=-8 b_spread=1 c_on=1 c_size=300 c_density=25 c_smooth=0.9 c_pitch=-12 c_level=-8 mix=0.7 rv_on=1 rv_mix=0.3" },
+    // Pasos
+    { "Steps - Infiltrated", "a_on=0 mix=0 sq_on=1 sq_s3=1 sq_s7=3 sq_s8=7 sq_s11=5 sq_s13=1 sq_s15=4 sq_s16=2" },
+    { "Steps - Chopped tape", "a_on=0 mix=0 sq_on=1 sq_s2=7 sq_s4=4 sq_s6=9 sq_s8=3 sq_s10=8 sq_s12=2 sq_s14=6 sq_s16=4 ch_on=1 ch_mode=1" },
+    { "Steps - Grain and gate", "a_mode=1 a_sync=2 a_repeats=2 mix=0.5 sq_on=1 sq_s4=7 sq_s7=1 sq_s8=1 sq_s12=3 sq_s15=6 sq_s16=4 rv_on=1 rv_mix=0.25" },
     // Juego
     { "Play - Glitch table", "a_sync=4 a_size=55 a_offset=300 a_reverse=0.4 a_shape=1 m3_rate=8 m3_smooth=0 m3_dest1=4 m3_amount1=0.6 m3_dest2=1 m3_amount2=0.7 a_scale=5 mix=0.7" },
     { "Play - Follow my touch", "a_size=100 a_density=12 a_spray=200 m2_dest1=3 m2_amount1=0.8 m2_dest2=1 m2_amount2=0.7 a_scale=2 mix=0.6" },

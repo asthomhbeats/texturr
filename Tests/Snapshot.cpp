@@ -3,9 +3,86 @@
 #include "PluginProcessor.h"
 #include "Presets.h"
 
+// "texturr_snapshot --demo salida.wav": un bucle a 120 bpm, primero sin
+// procesar y luego por varios presets, para escuchar el plugin sin DAW
+static int renderDemo (const juce::File& file)
+{
+    constexpr double sr = 48000.0;
+    constexpr int bar = 96000, length = 4 * bar;
+    juce::AudioBuffer<float> loop (2, length);
+    juce::Random noise (7);
+    const int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 48, 52, 55 }, { 55, 59, 62 } };
+    for (int i = 0; i < length; ++i)
+    {
+        const double beat = i / 24000.0, inBeat = std::fmod (beat, 1.0) * 0.5;
+        const int b = static_cast<int> (beat), c = (i / bar) % 4;
+        double x = 0.0;
+        if (b % 2 == 0)   // bombo
+            x += 0.6 * std::sin (6.2832 * (55.0 * inBeat + 3.0 * (1.0 - std::exp (-40.0 * inBeat)))) * std::exp (-9.0 * inBeat);
+        else              // caja
+            x += 0.25 * (noise.nextFloat() * 2.0f - 1.0f) * std::exp (-22.0 * inBeat);
+        x += 0.07 * (noise.nextFloat() * 2.0f - 1.0f) * std::exp (-90.0 * std::fmod (beat, 0.5) * 0.5);
+        const double note = std::fmod (beat, 0.5) * 0.5;   // arpegio en corcheas
+        const double hz = 440.0 * std::pow (2.0, (chords[c][(static_cast<int> (beat * 2.0)) % 3] + 12 - 69) / 12.0);
+        const double pluck = std::min (1.0, note * 300.0) * std::exp (-7.0 * note);
+        x += 0.22 * pluck * (std::sin (6.2832 * hz * note) + 0.3 * std::sin (6.2832 * 2.0 * hz * note));
+        for (int n : chords[c])
+            x += 0.035 * std::sin (6.2832 * 440.0 * std::pow (2.0, (n - 69) / 12.0) * i / sr);
+        loop.setSample (0, i, static_cast<float> (x));
+        loop.setSample (1, i, static_cast<float> (x));
+    }
+
+    const char* wanted[] = { "", "chorus", "Cloud - Cafe con leche", "Loop - Octave ladder",
+                             "Glitch - Broken beat", "Glitch - Three streams", "Steps - Chopped tape" };
+    constexpr int parts = static_cast<int> (std::size (wanted));
+    juce::AudioBuffer<float> out (2, parts * length);
+    out.clear();
+    TexturrProcessor processor;
+    processor.setRateAndBufferSizeDetails (sr, 512);
+    juce::MidiBuffer midi;
+    for (int part = 0; part < parts; ++part)
+    {
+        const juce::String name (wanted[part]);
+        processor.applyPreset (0);
+        if (name == "chorus")
+            for (const auto& [id, value] : { std::pair { "mix", 0.0f }, std::pair { "ch_on", 1.0f } })
+                processor.apvts.getParameter (id)->setValueNotifyingHost (value);
+        for (int i = 0; i < texturr::numPresets; ++i)
+            if (name == texturr::presets[i].name)
+                processor.applyPreset (i);
+        processor.prepareToPlay (sr, 512);
+        juce::AudioBuffer<float> block (2, 512);
+        float peak = 0.0f;
+        double energy = 0.0;
+        for (int at = 0; at < length; at += 512)
+        {
+            const int n = std::min (512, length - at);
+            block.clear();
+            for (int ch = 0; ch < 2; ++ch)
+                block.copyFrom (ch, 0, loop, ch, at, n);
+            if (name.isNotEmpty())
+                processor.processBlock (block, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                out.copyFrom (ch, part * length + at, block, ch, 0, n);
+            peak = std::max (peak, block.getMagnitude (0, n));
+            energy += std::pow (block.getRMSLevel (0, 0, n), 2) * n;
+        }
+        std::printf ("%2d s  %-26s pico %.2f rms %.3f\n", part * 8, name.isEmpty() ? "original" : wanted[part],
+                     peak, std::sqrt (energy / length));
+    }
+
+    file.deleteFile();
+    juce::WavAudioFormat format;
+    std::unique_ptr<juce::AudioFormatWriter> writer (format.createWriterFor (
+        new juce::FileOutputStream (file), sr, 2, 16, {}, 0));
+    return writer != nullptr && writer->writeFromAudioSampleBuffer (out, 0, out.getNumSamples()) ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 2 && juce::String (argv[1]) == "--demo")
+        return renderDemo (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
     TexturrProcessor processor;
     processor.setRateAndBufferSizeDetails (48000.0, 512);   // lo que hace un host
     processor.prepareToPlay (48000.0, 512);
@@ -114,8 +191,8 @@ int main (int argc, char** argv)
         {
         auto& view = static_cast<TexturrEditor*> (editor.get())->content();
         const int wanted = juce::String (argv[3]).getIntValue();
-        if (wanted == 5)      view.showTheme();
-        else if (wanted == 6) view.showSave();
+        if (wanted == 10)      view.showTheme();
+        else if (wanted == 11) view.showSave();
         else                  view.showPage (wanted);
     }
     for (int frame = 0; frame < 60; ++frame)

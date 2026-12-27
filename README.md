@@ -6,7 +6,13 @@ carga de audio y presets.
 ## Uso rapido
 - **Onda:** arrastra sobre ella para elegir de donde nacen los granos (izquierda = mas antiguo) y su tono.
 - **Move / Speed / Range:** la posicion avanza, retrocede o vaga sola.
+- **Mode (cada capa):** Cloud (nube de granos; "Smooth" evita los huecos), Loop (repite trozos al
+  tempo, "Repeats") y Glitch (ademas los trastoca al azar, "Chance"). "Shape" endurece los cortes.
 - **Jitter:** disparo de exacto (0) a muy suelto (1).
+- **Effects:** delay (con "Sync", la perilla Time muestra figuras), reverb y chorus tipo Juno (I, II, I+II).
+  Van al final, asi que suenan con o sin capas.
+- **Steps:** 16 pasos con Stutter, Repeat, Reverse, Tape stop, octavas, Gate, Crush y Sweep.
+  Sigue al host; con el host parado corre a su tempo.
 - **Layer A/B/C, Effects, Modulation:** paginas. "More controls" muestra el resto.
 - **Dado / Undo:** ajustes al azar y vuelta atras.
 - **Presets:** el boton del nombre los lista por categoria; "Save" pide nombre y categoria

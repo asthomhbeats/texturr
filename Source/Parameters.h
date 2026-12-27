@@ -11,12 +11,12 @@ inline constexpr int numRoutes = 2;    // destinos por modulador
 
 // Parametros continuos de cada capa (ID = prefijo "a_", "b_", "c_" + nombre)
 enum Cont { size, density, shape, offset, spray, reverse, pitch, pitchRandom, spread,
-            feedback, feedbackHp, feedbackLp, cutoff, reso, level, jitter, speed, range, numCont };
+            feedback, feedbackHp, feedbackLp, cutoff, reso, level, jitter, speed, range, smoothing, repeats, chance, numCont };
 
 struct ContInfo { const char* id; const char* name; float lo, hi, centre, def; const char* unit; };
 
 inline constexpr ContInfo cont[numCont] = {
-    { "size",        "Size",      10.0f,  500.0f,   100.0f,  100.0f,   "ms"  },
+    { "size",        "Size",      10.0f,  500.0f,   100.0f,  180.0f,   "ms"  },
     { "density",     "Density",   1.0f,   100.0f,   20.0f,   20.0f,    "g/s" },
     { "shape",       "Shape",     0.0f,   1.0f,     0.5f,    0.0f,     ""    },
     { "offset",      "Offset",    0.0f,   2000.0f,  400.0f,  0.0f,     "ms"  },
@@ -31,9 +31,12 @@ inline constexpr ContInfo cont[numCont] = {
     { "cutoff",      "Cutoff",    40.0f,  20000.0f, 1000.0f, 14000.0f, "Hz"  },
     { "reso",        "Reso",      0.5f,   8.0f,     2.0f,    0.71f,    ""    },
     { "level",       "Level",     -48.0f, 12.0f,    -9.0f,   0.0f,     "dB"  },
-    { "jitter",      "Jitter",    0.0f,   1.0f,     0.5f,    0.25f,    ""    },
+    { "jitter",      "Jitter",    0.0f,   1.0f,     0.5f,    0.15f,    ""    },
     { "speed",       "Speed",     0.05f,  4.0f,     0.8f,    0.5f,     "x"   },
     { "range",       "Range",     0.0f,   3000.0f,  900.0f,  1200.0f,  "ms"  },
+    { "smooth",      "Smooth",    0.0f,   1.0f,     0.5f,    0.6f,     ""    },
+    { "repeats",     "Repeats",   1.0f,   16.0f,    8.5f,    4.0f,     "x"   },
+    { "chance",      "Chance",    0.0f,   1.0f,     0.5f,    0.5f,     ""    },
 };
 
 inline juce::String layerId (int layer, const char* name)
@@ -57,8 +60,10 @@ inline juce::StringArray moveNames()   { return { "Still", "Forward", "Backward"
 inline juce::StringArray styleNames()  { return { "Clean", "Tape", "Analog" }; }
 inline juce::StringArray modeNames()   { return { "Room", "Plate", "Hall" }; }
 inline juce::StringArray colourNames() { return { "Bright", "Dark", "Vintage" }; }
-inline juce::StringArray delayNames()  { return { "Free", "1/4", "1/8.", "1/8", "1/8T", "1/16" }; }
-inline constexpr float delayBeats[] = { 0.0f, 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f };
+inline juce::StringArray delayNames()  { return { "Free", "1/4", "1/8.", "1/8", "1/8T", "1/16", "1/2", "1/4.", "1/4T", "1/32" }; }
+inline constexpr float delayBeats[] = { 0.0f, 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f, 2.0f, 1.5f, 2.0f / 3.0f, 0.125f };
+// Orden de la perilla Time cuando va al tempo, de corto a largo
+inline constexpr int delayOrder[] = { 9, 5, 4, 3, 8, 2, 1, 7, 6 };
 
 // Parametros continuos de los efectos, en este orden
 enum Fx { dlTime, dlFeedback, dlTone, dlWow, dlMix, rvDecay, rvSize, rvPredelay, rvMod, rvMix, numFx };
@@ -76,6 +81,16 @@ inline constexpr ContInfo fx[numFx] = {
 };
 
 enum Dest { none, destPitch, destSize, destDensity, destOffset, destSpray, destCutoff, destLevel, destFeedback };
+inline juce::StringArray layerModeNames() { return { "Cloud", "Loop", "Glitch" }; }
+inline juce::StringArray chorusNames()    { return { "I", "II", "I+II" }; }
+inline juce::StringArray stepNames()
+{
+    return { "-", "Stutter", "Repeat", "Reverse", "Tape stop", "Oct down", "Oct up", "Gate", "Crush", "Sweep" };
+}
+inline juce::StringArray stepRateNames() { return { "1/16", "1/8", "1/32" }; }
+inline constexpr float stepBeats[] = { 0.25f, 0.5f, 0.125f };
+inline juce::String stepId (int step) { return "sq_s" + juce::String (step + 1); }
+
 inline juce::StringArray destNames()
 {
     return { "-", "Pitch", "Size", "Density", "Offset", "Spray", "Cutoff", "Level", "Feedback" };
@@ -123,6 +138,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         choice (layerId (l, "filter"), tag + "Filter", filterNames(), 0);
         choice (layerId (l, "slope"), tag + "Slope", slopeNames(), 0);
         choice (layerId (l, "move"), tag + "Move", moveNames(), 0);
+        choice (layerId (l, "mode"), tag + "Mode", layerModeNames(), 0);
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { layerId (l, "voices"), 1 }, tag + "Voices", 1, 64, 64));
     }
@@ -157,6 +173,14 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     choice ("rv_mode", "Reverb Mode", modeNames(), 2);
     choice ("rv_colour", "Reverb Colour", colourNames(), 2);
 
+    toggle ("ch_on", "Chorus On", false);
+    choice ("ch_mode", "Chorus Mode", chorusNames(), 0);
+    number ("ch_amount", "Chorus", 0.0f, 1.0f, 0.5f, 0.7f, "");
+    toggle ("sq_on", "Steps On", false);
+    choice ("sq_rate", "Steps Rate", stepRateNames(), 0);
+    number ("sq_mix", "Steps Mix", 0.0f, 1.0f, 0.5f, 1.0f, "");
+    for (int i = 0; i < 16; ++i)
+        choice (stepId (i), "Step " + juce::String (i + 1), stepNames(), 0);
     toggle ("freeze", "Freeze", false);
     number ("drive", "Drive", 0.0f, 24.0f, 12.0f, 0.0f, "dB");
     number ("mix", "Mix", 0.0f, 1.0f, 0.5f, 0.5f, "");
