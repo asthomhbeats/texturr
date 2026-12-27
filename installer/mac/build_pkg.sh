@@ -9,7 +9,8 @@ ditto "$ROOT/build/texturr_artefacts/Release/VST3/texturr.vst3" "$WORK/root/text
 
 # Sin "relocatable": si no, el instalador escribiria sobre copias antiguas en otra carpeta
 pkgbuild --analyze --root "$WORK/root" "$WORK/component.plist"
-/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$WORK/component.plist"
+# (si pkgbuild no reconoce el .vst3 como bundle la lista sale vacia y no hay nada que cambiar)
+/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$WORK/component.plist" || true
 pkgbuild --root "$WORK/root" --component-plist "$WORK/component.plist" \
     --identifier com.asthomhb.texturr.vst3 --version "$VERSION" \
     --install-location /Library/Audio/Plug-Ins/VST3 \
