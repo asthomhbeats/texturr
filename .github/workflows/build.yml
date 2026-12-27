@@ -38,20 +38,34 @@ jobs:
           otool -arch x86_64 -l "$BIN" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX"
           otool -arch x86_64 -l "$BIN" | grep -qE "(minos|version) 10\.15"
 
-      - name: Empaquetar
-        shell: bash
+      - name: Instalador Mac (.pkg)
+        if: runner.os == 'macOS'
         run: |
-          cd build/texturr_artefacts/Release/VST3
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            ditto -c -k --keepParent texturr.vst3 "$GITHUB_WORKSPACE/texturr-Mac.zip"
-          else
-            7z a "$GITHUB_WORKSPACE/texturr-Windows.zip" texturr.vst3
-          fi
+          VERSION=$(sed -n 's/^project(texturr VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          installer/mac/build_pkg.sh "$VERSION"
+          # Comprobacion: instalarlo de verdad en la maquina de compilacion
+          sudo installer -pkg "dist/texturr-$VERSION-Mac.pkg" -target /
+          test -f "/Library/Audio/Plug-Ins/VST3/texturr.vst3/Contents/MacOS/texturr"
+
+      - name: Instalador Windows (.exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(texturr VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$version" installer\texturr.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Comprobacion: instalar en silencio en la maquina de compilacion
+          $setup = "dist\texturr-$version-Windows.exe"
+          Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          if (-not (Test-Path "$env:CommonProgramFiles\VST3\texturr.vst3\Contents\x86_64-win\texturr.vst3")) { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
           name: texturr-${{ matrix.name }}
-          path: texturr-*.zip
+          path: dist/*
+          if-no-files-found: error
 
       - name: Validar con pluginval
         shell: bash
@@ -62,3 +76,29 @@ jobs:
           7z x -y pv.zip > /dev/null
           if [ "$OS" = "macOS" ]; then chmod +x "$EXE"; fi
           "$EXE" --strictness-level 5 --validate "$PWD/build/texturr_artefacts/Release/VST3/texturr.vst3"
+
+  # Deja los instaladores sueltos (sin zip) en un borrador de Release, visible solo
+  # para quien tiene permiso de escritura en el repositorio hasta que se publique
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Crear o actualizar el borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/^project(texturr VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/* --clobber
+          else
+            gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" \
+              --title "texturr $VERSION" \
+              --notes "Instaladores sin firma de desarrollador. Mac: clic derecho > Abrir. Windows: Mas informacion > Ejecutar de todas formas."
+          fi

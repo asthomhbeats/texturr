@@ -363,8 +363,15 @@ MainView::MainView (TexturrProcessor& owner)
                                                                         &scale, &filter, &slope, &delayStyle,
                                                                         &delaySync, &reverbMode, &reverbColour,
                                                                         &delayOn, &reverbOn, &pingPong,
-                                                                        &chorusOn, &chorusMode, &chorusKnob })
+                                                                        &chorusKnob })
         addChildComponent (c);
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& button = chorusButtons[static_cast<size_t> (i)];
+        button.setButtonText (p::chorusNames()[i]);
+        button.onClick = [this, i] { pressChorus (i); };
+        addChildComponent (button);
+    }
     for (juce::Component* c : std::initializer_list<juce::Component*> { &driveKnob, &mixKnob, &outputKnob })
         addAndMakeVisible (c);
 
@@ -374,7 +381,6 @@ MainView::MainView (TexturrProcessor& owner)
         fxKnobs[static_cast<size_t> (i)].attach (state, p::fx[i].id, p::fx[i].name);
     }
     delayStyle.attach (state, "dl_style", "Character");
-    chorusMode.attach (state, "ch_mode", "Mode");
     chorusKnob.attach (state, "ch_amount", "Chorus");
     delaySync.onClick = [this]
     {
@@ -389,8 +395,8 @@ MainView::MainView (TexturrProcessor& owner)
     reverbMode.attach (state, "rv_mode", "Mode");
     reverbColour.attach (state, "rv_colour", "Colour");
     const std::pair<juce::ToggleButton*, const char*> switches[] = {
-        { &delayOn, "dl_on" }, { &reverbOn, "rv_on" }, { &pingPong, "dl_pingpong" }, { &chorusOn, "ch_on" } };
-    for (size_t i = 0; i < 4; ++i)
+        { &delayOn, "dl_on" }, { &reverbOn, "rv_on" }, { &pingPong, "dl_pingpong" } };
+    for (size_t i = 0; i < 3; ++i)
         fxButtons[i] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
             state, switches[i].second, *switches[i].first);
 
@@ -439,6 +445,7 @@ MainView::MainView (TexturrProcessor& owner)
     addChildComponent (themeEditor);
     attachLayer (0);
     updateDelayTime();
+    updateChorusButtons();
     showPage (layerA);
     refreshHeader();
     setSize (designWidth, designHeight);
@@ -456,7 +463,7 @@ MainView::~MainView()
     for (auto* k : { &voices, &driveKnob, &mixKnob, &outputKnob }) k->attachment.reset();
     stepPanel.reset();
     chorusKnob.attachment.reset();
-    for (auto* c : { &mode, &move, &sync, &scale, &filter, &slope, &delayStyle, &chorusMode, &reverbMode, &reverbColour })
+    for (auto* c : { &mode, &move, &sync, &scale, &filter, &slope, &delayStyle, &reverbMode, &reverbColour })
         c->attachment.reset();
     for (auto& k : fxKnobs) k.attachment.reset();
     for (auto& b : fxButtons) b.reset();
@@ -525,7 +532,9 @@ void MainView::applyTheme()
             i < p::numLayers ? t[Slot::layers] : i == effects ? t[Slot::effects] : t[Slot::modulation]);
     freeze.setColour (juce::TextButton::buttonOnColourId, t[Slot::modulation]);
     layerOn.setColour (juce::ToggleButton::tickColourId, t[Slot::layers].darker (0.45f));
-    for (auto* b : { &delayOn, &reverbOn, &pingPong, &delaySync, &chorusOn })
+    for (auto& b : chorusButtons)
+        b.setColour (juce::TextButton::buttonOnColourId, t[Slot::effects]);
+    for (auto* b : { &delayOn, &reverbOn, &pingPong, &delaySync })
         b->setColour (juce::ToggleButton::tickColourId, t[Slot::effects].darker (0.45f));
     more.setColour (juce::ToggleButton::tickColourId, t[Slot::text]);
     dice.face = t[Slot::button];
@@ -627,6 +636,32 @@ int MainView::choiceValue (const juce::String& id) const
     return juce::roundToInt (processor.apvts.getRawParameterValue (id)->load());
 }
 
+void MainView::updateChorusButtons()
+{
+    shownChorus = choiceValue ("ch_on") > 0 ? choiceValue ("ch_mode") : -1;
+    for (int i = 0; i < 3; ++i)
+        chorusButtons[static_cast<size_t> (i)].setToggleState (i == shownChorus, juce::dontSendNotification);
+}
+
+void MainView::pressChorus (int chosen)
+{
+    auto set = [this] (const char* id, float value)
+    {
+        auto* parameter = processor.apvts.getParameter (id);
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+        parameter->endChangeGesture();
+    };
+    if (shownChorus == chosen)
+        set ("ch_on", 0.0f);
+    else
+    {
+        set ("ch_mode", static_cast<float> (chosen));
+        set ("ch_on", 1.0f);
+    }
+    updateChorusButtons();
+}
+
 void MainView::updateDelayTime()
 {
     auto& knob = fxKnobs[static_cast<size_t> (p::dlTime)];
@@ -720,10 +755,11 @@ void MainView::updateVisibility()
     for (auto& k : fxKnobs) k.setVisible (fxPage);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &delayStyle, &delaySync, &reverbMode,
                                                                         &reverbColour, &delayOn, &reverbOn,
-                                                                        &pingPong, &chorusOn, &chorusMode,
-                                                                        &chorusKnob })
+                                                                        &pingPong, &chorusKnob })
         c->setVisible (fxPage);
 
+    for (auto& b : chorusButtons)
+        b.setVisible (fxPage);
     stepPanel->setVisible (page == stepsPage);
 
     const bool modPage = page == modulation;
@@ -746,10 +782,10 @@ void MainView::chooseFile (const juce::String& title, const juce::String& patter
                                 std::function<void (const juce::File&)> done)
 {
     chooser = std::make_unique<juce::FileChooser> (title, juce::File(), pattern);
-    const int flags = juce::FileBrowserComponent::canSelectFiles
+    const int chooserFlags = juce::FileBrowserComponent::canSelectFiles
                     | (saving ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
                               : juce::FileBrowserComponent::openMode);
-    chooser->launchAsync (flags, [done] (const juce::FileChooser& fc)
+    chooser->launchAsync (chooserFlags, [done] (const juce::FileChooser& fc)
     {
         if (fc.getResult() != juce::File())
             done (fc.getResult());
@@ -777,6 +813,8 @@ void MainView::filesDropped (const juce::StringArray& files, int, int)
 void MainView::timerCallback()
 {
     stage.advance (1.0f / 30.0f);
+    if ((choiceValue ("ch_on") > 0 ? choiceValue ("ch_mode") : -1) != shownChorus)
+        updateChorusButtons();
 
     // Cambios hechos por automatizacion, presets o el dado
     if (choiceValue ("dl_sync") != shownDelaySync)
@@ -793,7 +831,10 @@ void MainView::timerCallback()
 void MainView::paint (juce::Graphics& g)
 {
     g.fillAll (look.theme[Slot::background]);
-    drawLogo (g, { 16.0f, 10.0f, 184.0f, 56.0f }, look.theme[Slot::text]);
+    drawLogo (g, { 16.0f, 4.0f, 184.0f, 52.0f }, look.theme[Slot::text]);
+    g.setColour (look.theme[Slot::muted]);
+    g.setFont (font (12.0f, true));
+    g.drawText ("By AsthomHB", 16, 58, 184, 15, juce::Justification::centredRight);
 
     g.setColour (look.theme[Slot::panel]);
     g.fillRoundedRectangle (outArea.toFloat(), 14.0f);
@@ -806,6 +847,9 @@ void MainView::paint (juce::Graphics& g)
         g.setColour (look.theme[Slot::line]);
         g.fillRect (x + 16, y + 94, panelArea.getWidth() - 32, 1);
         g.fillRect (x + 16, y + 188, panelArea.getWidth() - 32, 1);
+        g.setColour (look.theme[Slot::text]);
+        g.setFont (font (13.0f, true));
+        g.drawText ("Chorus", x + 16, y + 219, 70, 32, juce::Justification::centredLeft);
     }
     if (page == modulation)
     {
@@ -901,14 +945,14 @@ void MainView::resized()
     reverbOn.setBounds (x + 16, y + 128, 100, 26);
     reverbMode.setBounds (x + 134, y + 98, 100, 42);
     reverbColour.setBounds (x + 134, y + 142, 100, 42);
-    chorusOn.setBounds (x + 16, y + 222, 100, 26);
-    chorusMode.setBounds (x + 134, y + 214, 100, 42);
-    chorusKnob.setBounds (x + 252, y + 191, 118, 90);
+    for (int i = 0; i < 3; ++i)
+        chorusButtons[static_cast<size_t> (i)].setBounds (x + 90 + i * 52, y + 219, 48, 32);
+    chorusKnob.setBounds (x + 246, y + 191, 74, 90);
     for (int i = 0; i < p::numFx; ++i)
     {
         const bool isReverb = i >= p::rvDecay;
         const int column = isReverb ? i - p::rvDecay : i;
-        fxKnobs[static_cast<size_t> (i)].setBounds (x + 252 + column * 122, y + (isReverb ? 97 : 3), 118, 90);
+        fxKnobs[static_cast<size_t> (i)].setBounds (x + 246 + column * 76, y + (isReverb ? 97 : 3), 74, 90);
     }
     stepPanel->setBounds (panelArea);
 

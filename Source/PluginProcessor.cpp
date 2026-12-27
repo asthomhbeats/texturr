@@ -435,6 +435,7 @@ void TexturrProcessor::processEffects (float& left, float& right, double bpm)
     d.timeMs = beats > 0.0f ? static_cast<float> (60000.0 * beats / bpm) : v[p::dlTime];
     d.feedback = v[p::dlFeedback];
     d.toneHz = v[p::dlTone];
+    d.lowCutHz = v[p::dlLowCut];
     d.wow = v[p::dlWow];
     d.style = juce::roundToInt (delayStyle->load());
     d.pingPong = delayPingPong->load() > 0.5f;
@@ -450,6 +451,9 @@ void TexturrProcessor::processEffects (float& left, float& right, double bpm)
     r.size = v[p::rvSize];
     r.predelayMs = v[p::rvPredelay];
     r.modulation = v[p::rvMod];
+    r.damping = v[p::rvDamping];
+    r.lowCutHz = v[p::rvLowCut];
+    r.highCutHz = v[p::rvHighCut];
     r.mode = juce::roundToInt (reverbMode->load());
     r.colour = juce::roundToInt (reverbColour->load());
 
@@ -511,19 +515,57 @@ void TexturrProcessor::randomise()
         }
     }
     set ("ch_on", dice.nextFloat() < 0.35f ? 1.0f : 0.0f);
-    set ("ch_mode", static_cast<float> (dice.nextInt (2)));
+    set ("ch_mode", static_cast<float> (dice.nextInt (3)));
+    set ("ch_amount", between (0.4f, 0.9f));
     set ("sq_on", dice.nextFloat() < 0.5f ? 1.0f : 0.0f);
     for (int i = 0; i < texturr::StepSequencer::numSteps; ++i)
         set (p::stepId (i), i > 0 && dice.nextFloat() < 0.3f ? static_cast<float> (1 + dice.nextInt (9)) : 0.0f);
     set ("dl_on", dice.nextFloat() < 0.5f ? 1.0f : 0.0f);
+    set ("dl_style", static_cast<float> (dice.nextInt (3)));
+    set ("dl_pingpong", dice.nextFloat() < 0.5f ? 1.0f : 0.0f);
     set ("dl_sync", static_cast<float> (1 + dice.nextInt (4)));
     set ("dl_feedback", between (0.25f, 0.65f));
+    set ("dl_lowcut", between (20.0f, 500.0f));
+    set ("dl_tone", between (2000.0f, 12000.0f));
+    set ("dl_wow", between (0.0f, 0.5f));
     set ("dl_mix", between (0.2f, 0.45f));
     set ("rv_on", dice.nextFloat() < 0.7f ? 1.0f : 0.0f);
     set ("rv_mode", static_cast<float> (dice.nextInt (3)));
     set ("rv_colour", static_cast<float> (dice.nextInt (3)));
     set ("rv_decay", between (1.0f, 7.0f));
+    set ("rv_size", between (0.2f, 0.9f));
+    set ("rv_predelay", between (0.0f, 60.0f));
+    set ("rv_damping", between (0.25f, 0.75f));
+    set ("rv_lowcut", between (20.0f, 400.0f));
+    set ("rv_highcut", between (5000.0f, 20000.0f));
+    set ("rv_mod", between (0.1f, 0.6f));
     set ("rv_mix", between (0.2f, 0.5f));
+
+    // Moduladores: cada ruta tiene un 40 % de usarse
+    set (p::modId (0, "wave"), static_cast<float> (dice.nextInt (3)));
+    set (p::modId (0, "sync"), static_cast<float> (dice.nextInt (8)));
+    set (p::modId (0, "rate"), between (0.05f, 4.0f));
+    set (p::modId (1, "attack"), between (2.0f, 120.0f));
+    set (p::modId (1, "release"), between (50.0f, 800.0f));
+    set (p::modId (2, "rate"), between (0.2f, 8.0f));
+    set (p::modId (2, "smooth"), between (0.0f, 0.8f));
+    set (p::modId (3, "value"), between (0.0f, 1.0f));
+    for (int m = 0; m < p::numMods; ++m)
+        for (int r = 0; r < p::numRoutes; ++r)
+        {
+            const juce::String n (r + 1);
+            const bool used = dice.nextFloat() < 0.4f;
+            const float amount = between (0.1f, 0.5f) * (dice.nextBool() ? 1.0f : -1.0f);
+            set (p::modId (m, "dest" + n), used ? static_cast<float> (1 + dice.nextInt (8)) : 0.0f);
+            set (p::modId (m, "layer" + n), static_cast<float> (dice.nextInt (4)));
+            set (p::modId (m, "amount" + n), used ? amount : 0.0f);
+        }
+
+    // Salida: margenes cortos para que el azar no pegue saltos de volumen
+    const float driveDb = between (0.0f, 9.0f);
+    set ("drive", driveDb);
+    set ("mix", between (0.4f, 0.85f));
+    set ("output", -0.35f * driveDb);
 }
 
 void TexturrProcessor::undoRandomise()

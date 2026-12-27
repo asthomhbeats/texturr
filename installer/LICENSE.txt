@@ -1,0 +1,35 @@
+texturr - Condiciones de uso
+(c) 2026 AsthomHB. Todos los derechos reservados.
+
+Al instalar o usar texturr aceptas estas condiciones.
+
+1. Licencia de uso
+AsthomHB te permite instalar y usar texturr en tus propios ordenadores.
+
+2. Tu musica es tuya
+Todo lo que crees o proceses con texturr, incluido el que publiques o vendas,
+te pertenece. No hay que pagar regalias ni pedir permiso.
+
+3. Instalador y marca
+No presentes texturr ni su instalador como obra tuya, y no uses el nombre
+texturr ni AsthomHB para otros productos sin permiso.
+
+4. Audio de terceros
+Eres responsable de tener los derechos del audio que cargues o proceses.
+
+5. Sin garantia
+texturr se entrega "tal cual", sin garantia de ningun tipo. Puede producir
+niveles altos de sonido: baja el volumen de tus monitores o auriculares al
+probar ajustes nuevos, sobre todo con el boton de azar.
+
+6. Limite de responsabilidad
+En la medida que lo permita la ley, AsthomHB no responde de danos ni perdidas
+derivados del uso del programa.
+
+7. Privacidad
+texturr no recopila datos ni se conecta a internet. Guarda tus ajustes y
+presets solo en tu ordenador.
+
+Componentes de terceros
+texturr esta hecho con JUCE (https://juce.com).
+VST es una marca registrada de Steinberg Media Technologies GmbH.

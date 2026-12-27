@@ -122,7 +122,9 @@ private:
                      std::function<void (const juce::File&)>);
     void refreshHeader();
     int choiceValue (const juce::String& id) const;
-    void updateDelayTime();             // la perilla Time pasa a figuras si va al tempo
+    void updateDelayTime();
+    void updateChorusButtons();
+    void pressChorus (int mode);        // pulsar el modo activo apaga el chorus             // la perilla Time pasa a figuras si va al tempo
 
     TexturrProcessor& processor;
     texturr::ui::LookAndFeel look;
@@ -146,12 +148,14 @@ private:
     texturr::ui::Choice mode, move, sync, scale, filter, slope;
 
     std::array<texturr::ui::Knob, texturr::params::numFx> fxKnobs;
-    texturr::ui::Choice delayStyle, reverbMode, reverbColour, chorusMode;
+    texturr::ui::Choice delayStyle, reverbMode, reverbColour;
+    std::array<juce::TextButton, 3> chorusButtons;      // I, II, I+II
+    int shownChorus = -2;
     texturr::ui::Knob chorusKnob;
-    juce::ToggleButton delaySync { "Sync" }, chorusOn { "Chorus" };
+    juce::ToggleButton delaySync { "Sync" };
     int shownDelaySync = -1, shownMode = -1, shownSync = -1;
     juce::ToggleButton delayOn { "Delay" }, reverbOn { "Reverb" }, pingPong { "Ping-pong" };
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 4> fxButtons;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 3> fxButtons;
     std::unique_ptr<texturr::ui::StepPanel> stepPanel;
 
     struct ModPanel

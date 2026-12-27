@@ -42,3 +42,9 @@ Requiere CMake 3.22+, un compilador C++17 y conexion (descarga JUCE 8.0.13).
 
 ## Licencia de JUCE
 JUCE se usa bajo AGPLv3 o licencia comercial. Revisalo antes de distribuir el plugin.
+
+## Instaladores
+
+GitHub Actions genera `texturr-X.Y.Z-Mac.pkg` y `texturr-X.Y.Z-Windows.exe` y los deja en un
+borrador en Releases. No van firmados: en Mac abre el `.pkg` con clic derecho > Abrir; en Windows,
+"Mas informacion" > "Ejecutar de todas formas". Las imagenes salen de `installer/make_art.py`.

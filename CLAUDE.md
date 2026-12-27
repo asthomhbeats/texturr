@@ -39,3 +39,4 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 - Modos por capa: Cloud, Loop, Glitch. Secuenciador de 16 pasos, un efecto por paso.
 - Chorus estilo Juno-60: I 0.513 Hz, II 0.863 Hz, I+II 9.75 Hz (cifras de mediciones publicadas).
 - Demo de audio sin DAW: texturr_snapshot --demo salida.wav
+- Autor y fabricante: AsthomHB. Entrega: .pkg (Mac) y .exe (Windows) en un borrador de Release.

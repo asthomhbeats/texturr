@@ -1,0 +1,4 @@
+#!/bin/sh
+# Quita la marca de cuarentena para que el DAW cargue el plugin sin avisos
+/usr/bin/xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/texturr.vst3" 2>/dev/null
+exit 0

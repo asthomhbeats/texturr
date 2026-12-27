@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Arquitecturas macOS")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "macOS minimo")
 
-project(texturr VERSION 0.6.0 LANGUAGES C CXX)
+project(texturr VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,7 +32,8 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(texturr
-    COMPANY_NAME "asthomhbeats"
+    COMPANY_NAME "AsthomHB"
+    BUNDLE_ID com.asthomhb.texturr
     PLUGIN_MANUFACTURER_CODE Asth
     PLUGIN_CODE Txtr
     FORMATS VST3

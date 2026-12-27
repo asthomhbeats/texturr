@@ -321,5 +321,30 @@ int main()
         }
         check (top < 1.2f && side > 0.02f, "chorus estereo");
     }
+    // 16. Damping y filtros: deben quitar energia a la cola
+    {
+        auto tail = [] (float damping, float lowCut, float highCut)
+        {
+            texturr::Reverb reverb;
+            reverb.prepare (48000.0);
+            texturr::ReverbParams rp;
+            rp.damping = damping;
+            rp.lowCutHz = lowCut;
+            rp.highCutHz = highCut;
+            double energy = 0.0;
+            for (int n = 0; n < 96000; ++n)
+            {
+                const float x = n < 480 ? static_cast<float> (0.5 * std::sin (0.6 * n)) : 0.0f;
+                float a = 0.0f, b = 0.0f;
+                reverb.process (x, x, rp, a, b);
+                if (n > 24000)
+                    energy += a * a;
+            }
+            return energy;
+        };
+        const double open = tail (0.5f, 20.0f, 20000.0f);
+        check (std::isfinite (open) && tail (1.0f, 20.0f, 20000.0f) < 0.5 * open, "damping apaga agudos");
+        check (tail (0.5f, 20.0f, 1000.0f) < 0.3 * open, "paso bajo de reverb");
+    }
     return 0;
 }

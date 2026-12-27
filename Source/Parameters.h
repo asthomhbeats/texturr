@@ -66,16 +66,21 @@ inline constexpr float delayBeats[] = { 0.0f, 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.
 inline constexpr int delayOrder[] = { 9, 5, 4, 3, 8, 2, 1, 7, 6 };
 
 // Parametros continuos de los efectos, en este orden
-enum Fx { dlTime, dlFeedback, dlTone, dlWow, dlMix, rvDecay, rvSize, rvPredelay, rvMod, rvMix, numFx };
+enum Fx { dlTime, dlFeedback, dlLowCut, dlTone, dlWow, dlMix,
+          rvDecay, rvSize, rvPredelay, rvDamping, rvLowCut, rvHighCut, rvMod, rvMix, numFx };
 inline constexpr ContInfo fx[numFx] = {
     { "dl_time",     "Time",     20.0f,  2000.0f,  350.0f,  350.0f,  "ms" },
     { "dl_feedback", "Feedback", 0.0f,   0.95f,    0.475f,  0.4f,    ""   },
-    { "dl_tone",     "Tone",     500.0f, 18000.0f, 4000.0f, 6000.0f, "Hz" },
+    { "dl_lowcut",   "Low cut",  20.0f,  2000.0f,  250.0f,  20.0f,   "Hz" },
+    { "dl_tone",     "High cut", 500.0f, 18000.0f, 4000.0f, 6000.0f, "Hz" },
     { "dl_wow",      "Wow",      0.0f,   1.0f,     0.5f,    0.2f,    ""   },
     { "dl_mix",      "Mix",      0.0f,   1.0f,     0.5f,    0.35f,   ""   },
     { "rv_decay",    "Decay",    0.2f,   20.0f,    3.0f,    3.0f,    "s"  },
     { "rv_size",     "Size",     0.0f,   1.0f,     0.5f,    0.5f,    ""   },
     { "rv_predelay", "Predelay", 0.0f,   250.0f,   60.0f,   20.0f,   "ms" },
+    { "rv_damping",  "Damping",  0.0f,   1.0f,     0.5f,    0.5f,    ""   },
+    { "rv_lowcut",   "Low cut",  20.0f,  2000.0f,  250.0f,  20.0f,   "Hz" },
+    { "rv_highcut",  "High cut", 1000.0f, 20000.0f, 6000.0f, 20000.0f, "Hz" },
     { "rv_mod",      "Mod",      0.0f,   1.0f,     0.5f,    0.3f,    ""   },
     { "rv_mix",      "Mix",      0.0f,   1.0f,     0.5f,    0.35f,   ""   },
 };

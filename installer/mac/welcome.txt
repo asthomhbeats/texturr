@@ -1,0 +1,11 @@
+Este asistente instala el plugin texturr (VST3) en
+
+    /Library/Audio/Plug-Ins/VST3
+
+para todos los usuarios de este Mac.
+
+Si antes copiaste texturr.vst3 a mano en la carpeta Biblioteca de tu usuario
+(~/Library/Audio/Plug-Ins/VST3), borra esa copia antigua para que tu programa
+de audio no cargue la version vieja.
+
+Al terminar, abre tu programa de audio y vuelve a buscar plugins.

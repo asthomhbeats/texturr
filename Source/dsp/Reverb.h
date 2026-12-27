@@ -2,6 +2,8 @@
 // realimentadas (matriz de Hadamard) con amortiguacion y modulacion.
 #pragma once
 
+#include "Biquad.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,6 +19,9 @@ struct ReverbParams
     float size         = 0.5f;   // 0..1
     float predelayMs   = 20.0f;
     float modulation   = 0.3f;   // 0..1
+    float damping      = 0.5f;   // 0..1: cuanto antes se apagan los agudos
+    float lowCutHz     = 20.0f;  // paso alto de la cola
+    float highCutHz    = 20000.0f;   // paso bajo de la cola
     int   mode         = 2;      // 0 Room, 1 Plate, 2 Hall
     int   colour       = 0;      // 0 brillante, 1 oscuro, 2 vintage
 };
@@ -51,6 +56,9 @@ public:
         length = {};
         inputFilter = {};
         phase = 0.0;
+        lowPass.reset();
+        highPass.reset();
+        lastLowCut = lastHighCut = -1.0f;
     }
 
     void process (float inL, float inR, const ReverbParams& p, float& outL, float& outR)
@@ -61,7 +69,9 @@ public:
             { 43.7, 53.3, 61.9, 71.3, 79.9, 89.1, 97.3, 107.9 } };
         const int mode = std::clamp (p.mode, 0, 2);
         const double diffusion = mode == 1 ? 0.72 : mode == 2 ? 0.62 : 0.55;
-        const double cutoff = p.colour == 0 ? 11000.0 : p.colour == 1 ? 2800.0 : 5500.0;
+        // damping 0.5 deja el color tal cual; hacia 0 mas brillo, hacia 1 mas apagado
+        const double cutoff = std::min (0.45 * sr, (p.colour == 0 ? 11000.0 : p.colour == 1 ? 2800.0 : 5500.0)
+                                                      * std::pow (2.0, 4.0 * (0.5 - p.damping)));
         const float damping = static_cast<float> (std::exp (-6.283185307179586 * cutoff / sr));
         const double depth = (p.modulation * (p.colour == 2 ? 1.6 : 1.0)) * 0.0006 * sr;
 
@@ -115,8 +125,12 @@ public:
             out[i] = damp[i] * gain;
         }
 
-        outL = 0.35f * (out[0] - out[2] + out[4] - out[6]);
-        outR = 0.35f * (out[1] - out[3] + out[5] - out[7]);
+        if (std::abs (p.lowCutHz - lastLowCut) > 0.01f)
+            highPass.setHighPass (sr, lastLowCut = p.lowCutHz);
+        if (std::abs (p.highCutHz - lastHighCut) > 0.01f)
+            lowPass.setLowPass (sr, lastHighCut = p.highCutHz);
+        outL = lowPass.process (0, highPass.process (0, 0.35f * (out[0] - out[2] + out[4] - out[6])));
+        outR = lowPass.process (1, highPass.process (1, 0.35f * (out[1] - out[3] + out[5] - out[7])));
 
         // Hadamard 8x8 (ortogonal tras dividir por raiz de 8)
         for (std::size_t half = 1; half < 8; half <<= 1)
@@ -145,6 +159,8 @@ private:
     std::array<float, 8> damp {};
     std::array<double, 8> length {};
     std::array<float, 2> inputFilter {};
+    Biquad lowPass, highPass;
+    float lastLowCut = -1.0f, lastHighCut = -1.0f;
     double sr = 44100.0, phase = 0.0;
 };
 
