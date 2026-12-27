@@ -648,7 +648,7 @@ void MainView::updateDelayTime()
     }
     else
     {
-        constexpr int count = static_cast<int> (std::size (p::delayOrder));
+        static constexpr int count = static_cast<int> (std::size (p::delayOrder));
         int position = 0;
         for (int i = 0; i < count; ++i)
             if (p::delayOrder[i] == index)
