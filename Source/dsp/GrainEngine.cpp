@@ -19,6 +19,12 @@ void GrainEngine::prepare (double sampleRate)
     right.assign (size, 0.0f);
     mask = size - 1;
 
+    // Retardos de difusion (ms), distintos a cada lado para abrir el estereo
+    constexpr double ms[2][4] = { { 21.3, 34.7, 52.9, 80.3 }, { 24.1, 38.9, 57.7, 74.9 } };
+    for (std::size_t c = 0; c < 2; ++c)
+        for (std::size_t a = 0; a < 4; ++a)
+            diffusers[c][a].data.assign (static_cast<std::size_t> (ms[c][a] * 0.001 * sr) + 1, 0.0f);
+
     for (int i = 0; i <= tableSize; ++i)
         hann[static_cast<std::size_t> (i)] = static_cast<float> (
             0.5 - 0.5 * std::cos (2.0 * 3.14159265358979323846 * i / tableSize));
@@ -35,6 +41,18 @@ void GrainEngine::reset()
     writePos = 0;
     written = 0.0;
     current = {};
+    cloudClock = 1.0;
+    stepSince = tone = 0;
+    step = -1;
+    stepNote = stepWhere = 0.0f;
+    accented = false;
+    accentGain = 1.0f;
+    for (auto& side : diffusers)
+        for (auto& a : side)
+        {
+            std::fill (a.data.begin(), a.data.end(), 0.0f);
+            a.at = 0;
+        }
     nextSpawn = 1.0;
     spawnPhase = 1.0;   // el primer grano nace en la primera muestra
     seed = startSeed;
@@ -202,6 +220,122 @@ void GrainEngine::spawnSlice (const GrainParams& p)
     }
 }
 
+// Numero fijo en [0, 1) para una frase y un paso: la misma frase suena igual siempre
+static float fixedRandom (int phrase, int step, int salt)
+{
+    auto x = static_cast<unsigned> (phrase * 73856093) ^ static_cast<unsigned> ((step + 1) * 19349663)
+             ^ static_cast<unsigned> (salt * 83492791);
+    x ^= x >> 16;  x *= 0x7feb352dU;
+    x ^= x >> 15;  x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return static_cast<float> (x >> 8) * (1.0f / 16777216.0f);
+}
+
+void GrainEngine::texture (const GrainParams& p)
+{
+    // Frase de 8 pasos: cada paso fija una nota base y una zona del buffer
+    const int period = std::max (64, static_cast<int> (std::clamp (p.sliceMs * 0.001, 0.05, 8.0) * sr));
+    const bool advance = p.externalClock ? (p.trigger || step < 0) : (step < 0 || stepSince >= period);
+    if (advance)
+    {
+        step = (step + 1) % 8;
+        stepSince = 0;
+        constexpr float notes[] = { 0.0f, -5.0f, 7.0f, 5.0f, -7.0f, 2.0f, -2.0f, 3.0f };
+        const bool moves = step != 0 && fixedRandom (p.phrase, step, 1) < p.evolve;
+        stepNote = moves ? notes[static_cast<int> (fixedRandom (p.phrase, step, 2) * 8.0f)] : 0.0f;
+        stepWhere = fixedRandom (p.phrase, step, 3) * p.evolve;
+        accented = step == 0 || fixedRandom (p.phrase, step, 4) < 0.35f;
+    }
+    ++stepSince;
+
+    // Siempre muchos granos solapados: de 4 a 16 segun Density
+    const int overlap = static_cast<int> (std::clamp (p.density * 0.4f, 4.0f, 16.0f));
+    const double seconds = std::clamp (p.sizeMs * 0.004, 0.15, 2.5);
+    if (cloudClock >= 1.0)
+    {
+        cloudClock -= 1.0;
+        spawnTexture (p, overlap);
+    }
+    cloudClock += overlap / (seconds * sr) * (1.0 + 0.15 * (2.0 * random() - 1.0) * p.evolve);
+}
+
+void GrainEngine::spawnTexture (const GrainParams& p, int overlap)
+{
+    if (activeVoices() >= std::min (p.voiceLimit, maxVoices))
+        return;
+
+    // Intervalos de cada acorde, en semitonos
+    constexpr int chordTones[8][4] = { { 0, 0, 0, 0 }, { 0, 12, -12, 0 }, { 0, 7, 12, -12 }, { 0, 4, 7, 12 },
+                                       { 0, 3, 7, 12 }, { 0, 5, 7, 12 }, { 0, 4, 7, 14 }, { 0, 3, 7, 10 } };
+
+    for (auto& v : voices)
+    {
+        if (v.active)
+            continue;
+
+        // Las notas del acorde se reparten por turnos para que suenen todas
+        float semis = p.pitch + stepNote
+                      + static_cast<float> (chordTones[std::clamp (p.chord, 0, 7)][tone++ % 4]);
+        if (random() < p.shimmer * 0.5f)
+            semis += 12.0f;
+        semis += p.pitchRandom * (2.0f * random() - 1.0f);
+        semis = std::clamp (semis, -24.0f, 24.0f) + 0.12f * (2.0f * random() - 1.0f);   // desafinado leve
+
+        const double ratio = std::exp2 (semis / 12.0);
+        const bool backwards = random() < p.reverse;
+        v.step = backwards ? -ratio : ratio;
+
+        const double size = static_cast<double> (mask + 1);
+        const double d = std::min (std::clamp (p.sizeMs * 0.004, 0.15, 2.5) * sr, 0.4 * size / std::max (1.0, ratio));
+        v.duration = std::max (2, static_cast<int> (d));
+        v.age = 0;
+        v.fade = 0;
+        v.stops = false;
+        v.taper = 1.0f;
+
+        const double minimum = (backwards ? 0.0 : std::max (p.freeze ? ratio : ratio - 1.0, p.freeze ? 0.0 : 0.05) * d) + 4.0;
+        const double growth = backwards ? ((p.freeze ? 0.0 : 1.0) + ratio) * d
+                                        : (p.freeze ? 0.0 : std::max (0.0, 1.0 - ratio) * d);
+        const double extra = (p.offsetMs + p.sprayMs * random() + 1500.0f * stepWhere) * 0.001 * sr;
+        const double lookback = std::min (minimum + extra, size - growth - 8.0);
+
+        v.readPos = static_cast<double> (writePos) - lookback;
+        while (v.readPos < 0.0)
+            v.readPos += size;
+
+        // Paneo repartido y algo al azar; el nivel baja con el solapamiento
+        const double angle = (p.spread * (2.0 * random() - 1.0) + 1.0) * 0.25 * 3.14159265358979323846;
+        const double level = 1.4142135623730951 * 1.5 / std::sqrt (static_cast<double> (overlap));
+        v.gainL = static_cast<float> (level * std::cos (angle));
+        v.gainR = static_cast<float> (level * std::sin (angle));
+
+        v.active = true;
+        last = { static_cast<float> (lookback / sr), semis, static_cast<float> (v.duration / sr) };
+        ++spawns;
+        return;
+    }
+}
+
+// Cuatro paso-todo en serie por canal: emborronan los ataques sin cambiar el timbre
+void GrainEngine::diffuse (float& l, float& r, float amount)
+{
+    float* channel[2] = { &l, &r };
+    const float g = 0.68f;
+    for (std::size_t c = 0; c < 2; ++c)
+    {
+        float x = *channel[c];
+        for (auto& a : diffusers[c])
+        {
+            const float delayed = a.data[a.at];
+            const float v = x + g * delayed;
+            a.data[a.at] = v;
+            x = delayed - g * v;
+            a.at = (a.at + 1) % a.data.size();
+        }
+        *channel[c] += amount * (x - *channel[c]);
+    }
+}
+
 float GrainEngine::read (const std::vector<float>& data, double pos) const
 {
     const auto i = static_cast<std::size_t> (pos);
@@ -238,7 +372,13 @@ void GrainEngine::process (float inL, float inR, const GrainParams& p,
         right[writePos] = inR + p.feedback * backR;
     }
 
-    if (p.mode != LayerMode::cloud)
+    if (p.mode == LayerMode::texture)
+    {
+        current.running = false;
+        texture (p);
+        spawnPhase = 1.0;
+    }
+    else if (p.mode != LayerMode::cloud)
     {
         slice (p);
         spawnPhase = 1.0;
@@ -300,8 +440,22 @@ void GrainEngine::process (float inL, float inR, const GrainParams& p,
     const float gain = p.mode != LayerMode::cloud ? 1.0f
                      : 1.0f / std::sqrt (std::max (1.0f, std::max (overlap, 4.0f * p.smooth)));
 
-    outL = fbL = sumL * gain;
-    outR = fbR = sumR * gain;
+    outL = sumL * gain;
+    outR = sumR * gain;
+    if (p.mode == LayerMode::texture)
+    {
+        diffuse (outL, outR, p.blur);
+
+        // Acento: golpe que decae en los pasos fuertes, los demas bajan
+        const double since = stepSince / sr;
+        const float target = accented ? 1.0f + p.accent * static_cast<float> (0.9 * std::exp (-since / 0.18))
+                                      : 1.0f - 0.8f * p.accent;
+        accentGain += static_cast<float> (1.0 - std::exp (-1.0 / (0.006 * sr))) * (target - accentGain);
+        outL *= accentGain;
+        outR *= accentGain;
+    }
+    fbL = outL;
+    fbR = outR;
 
     if (! p.freeze)
     {

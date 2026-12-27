@@ -13,8 +13,9 @@ namespace texturr
 {
 
 // cloud: nube de granos; loop: repite trozos al tempo; glitch: ademas los
-// trastoca al azar (subdivide, invierte, cambia de octava, frena)
-enum class LayerMode { cloud, loop, glitch };
+// trastoca al azar (subdivide, invierte, cambia de octava, frena);
+// texture: colchon largo y difuso, con acorde y una frase de notas que avanza
+enum class LayerMode { cloud, loop, glitch, texture };
 
 // Valores de entrada del motor. Los de grano se leen al nacer cada grano.
 struct GrainParams
@@ -42,6 +43,12 @@ struct GrainParams
     float sliceMs       = 250.0f;    // loop/glitch: duracion de cada trozo
     int   repeats       = 4;         // loop/glitch: veces que se repite un trozo
     float chance        = 0.5f;      // glitch: probabilidad de trastocarlo
+    int   chord         = 2;         // texture: ver GrainEngine::chordTones
+    float blur          = 0.6f;      // texture: difusion de los ataques
+    float shimmer       = 0.2f;      // texture: probabilidad de octava arriba
+    float evolve        = 0.5f;      // texture: cuanto cambia la frase
+    int   phrase        = 1;         // texture: cual de las 16 frases (sliceMs = paso)
+    float accent        = 0.0f;      // texture: pasos fuertes y flojos de la frase
 };
 
 // Datos del ultimo grano nacido, para la visualizacion
@@ -88,6 +95,9 @@ private:
     void  spawn (const GrainParams& params);
     void  slice (const GrainParams& params);          // reloj de loop/glitch
     void  spawnSlice (const GrainParams& params);
+    void  texture (const GrainParams& params);        // reloj del modo texture
+    void  spawnTexture (const GrainParams& params, int overlap);
+    void  diffuse (float& l, float& r, float amount);
     float random();                      // [0, 1)
     float read (const std::vector<float>& data, double pos) const;
     float window (double phase, double taper) const;
@@ -116,6 +126,16 @@ private:
         int      since = 0, period = 1;
     } current;
     double written = 0.0;                // muestras grabadas
+
+    // Estado de texture
+    double cloudClock = 1.0;             // 1 = toca un grano
+    int    stepSince = 0, step = -1, tone = 0;
+    float  stepNote = 0.0f, stepWhere = 0.0f;
+    bool  accented = false;
+    float accentGain = 1.0f;
+
+    struct Allpass { std::vector<float> data; std::size_t at = 0; };
+    std::array<std::array<Allpass, 4>, 2> diffusers;
 
     Biquad highPass, lowPass;            // filtros del lazo de realimentacion
     float lastHp = -1.0f, lastLp = -1.0f;

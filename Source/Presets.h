@@ -8,6 +8,18 @@ struct Preset { const char* name; const char* values; };
 
 inline constexpr Preset presets[] = {
     { "Init", "" },
+    // Texturas
+    { "Texture - Warm halo", "a_mode=3 a_size=260 a_density=30 a_chord=2 a_blur=0.7 a_shimmer=0.1 a_evolve=0.3 a_cutoff=6000 mix=0.65 rv_on=1 rv_decay=6 rv_mix=0.35" },
+    { "Texture - Glass choir", "a_mode=3 a_size=220 a_density=35 a_chord=6 a_blur=0.8 a_shimmer=0.7 a_evolve=0.4 a_phrase=3 a_feedback=0.4 mix=0.7 rv_on=1 rv_decay=9 rv_colour=0 rv_mix=0.45" },
+    { "Texture - Slow chords", "a_mode=3 a_size=350 a_density=28 a_chord=4 a_evolve=1 a_phrase=5 a_sync=1 a_blur=0.6 mix=0.7 rv_on=1 rv_decay=5 rv_mix=0.3" },
+    { "Texture - Deep bed", "a_mode=3 a_size=400 a_density=30 a_chord=1 a_pitch=-12 a_blur=0.9 a_shimmer=0 a_evolve=0.3 a_cutoff=1800 a_feedback=0.5 b_on=1 b_mode=3 b_size=300 b_chord=2 b_level=-10 mix=0.7 rv_on=1 rv_colour=1 rv_decay=10 rv_mix=0.4" },
+    { "Texture - Tape dream", "a_mode=3 a_size=200 a_density=25 a_chord=3 a_evolve=0.6 a_phrase=7 a_reverse=0.3 a_blur=0.5 mix=0.6 ch_on=1 ch_mode=0 dl_on=1 dl_style=1 dl_sync=2 dl_feedback=0.55 dl_mix=0.3 rv_on=1 rv_mix=0.3" },
+    { "Texture - Pulse garden", "a_mode=3 a_size=100 a_density=20 a_chord=7 a_evolve=0.9 a_phrase=11 a_sync=2 a_blur=0.35 a_spread=1 mix=0.65 dl_on=1 dl_sync=2 dl_mix=0.3 rv_on=1 rv_mode=1 rv_mix=0.3" },
+    { "Texture - Frozen light", "a_mode=3 a_size=450 a_density=40 a_chord=5 a_blur=1 a_shimmer=0.5 a_evolve=0.2 a_feedback=0.7 mix=0.8 ch_on=1 ch_mode=1 rv_on=1 rv_decay=12 rv_mix=0.5" },
+    { "Texture - Phrase maker", "a_mode=3 a_size=60 a_density=15 a_chord=4 a_evolve=1 a_phrase=4 a_sync=2 a_blur=0.2 a_shimmer=0.15 a_accent=0.5 mix=0.75 dl_on=1 dl_sync=3 dl_feedback=0.4 dl_mix=0.3 rv_on=1 rv_mix=0.25" },
+    { "Texture - Accents", "a_mode=3 a_size=45 a_density=20 a_chord=2 a_evolve=0.5 a_phrase=13 a_sync=4 a_blur=0 a_accent=1 a_spread=0.8 mix=0.7 rv_on=1 rv_mode=1 rv_decay=2 rv_mix=0.25" },
+    { "Texture - Broken silk", "a_mode=3 a_size=220 a_chord=6 a_blur=0.7 a_evolve=0.5 a_phrase=2 b_on=1 b_mode=2 b_sync=3 b_chance=0.75 b_repeats=4 b_level=-6 b_spread=0.8 mix=0.7 rv_on=1 rv_mix=0.3" },
+    { "Texture - Three skies", "a_mode=3 a_size=250 a_chord=2 a_evolve=0.7 a_phrase=9 a_sync=1 b_on=1 b_mode=3 b_size=180 b_chord=0 b_pitch=12 b_shimmer=0.4 b_evolve=0.9 b_phrase=2 b_sync=2 b_level=-9 b_spread=1 c_on=1 c_mode=3 c_size=400 c_chord=0 c_pitch=-12 c_level=-8 mix=0.7 rv_on=1 rv_decay=7 rv_mix=0.35" },
     // Nubes
     { "Cloud - Cafe con leche", "a_size=260 a_density=25 a_spray=400 a_feedback=0.5 a_feedbackLp=4500 a_shape=0 mix=0.6 a_move=3 a_range=1500 rv_on=1 rv_colour=2 rv_mix=0.3" },
     { "Cloud - Vapor", "a_size=400 a_density=30 a_spray=700 a_pitch=12 a_level=-6 b_on=1 b_size=350 b_spray=500 b_feedback=0.6 mix=0.7 a_move=3 b_move=2 b_speed=0.25 rv_on=1 rv_decay=6 rv_mix=0.4" },

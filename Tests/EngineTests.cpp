@@ -346,5 +346,60 @@ int main()
         check (std::isfinite (open) && tail (1.0f, 20.0f, 20000.0f) < 0.5 * open, "damping apaga agudos");
         check (tail (0.5f, 20.0f, 1000.0f) < 0.3 * open, "paso bajo de reverb");
     }
+    // 17. Texture: continua (sin huecos), acotada con todo al maximo y con freeze
+    {
+        engine.reset();
+        GrainParams p;
+        p.mode = texturr::LayerMode::texture;
+        p.sliceMs = 500.0f;
+        p.sizeMs = 200.0f;
+        double energy = 0.0, quietest = 1.0e9;
+        for (int i = 0; i < 12 * 48000; ++i)
+        {
+            const float x = static_cast<float> (0.4 * std::sin (0.031 * i));
+            engine.process (x, x, p, l, r);
+            if (i > 4 * 48000)
+            {
+                energy += l * l + r * r;
+                if (i % 4800 == 0) { quietest = std::fmin (quietest, energy); energy = 0.0; }
+            }
+        }
+        std::printf ("texture: tramo mas flojo %.1f\n", quietest);
+        check (quietest > 20.0, "texture sin huecos");
+
+        // Con Accent al maximo los pasos se distinguen: unos fuertes y otros flojos
+        p.accent = 1.0f;
+        double low = 1.0e9, high = 0.0, block = 0.0;
+        for (int i = 0; i < 16 * 24000; ++i)
+        {
+            const float x = static_cast<float> (0.4 * std::sin (0.031 * i));
+            engine.process (x, x, p, l, r);
+            block += l * l + r * r;
+            if ((i + 1) % 24000 == 0)
+            {
+                low = std::fmin (low, block);
+                high = std::fmax (high, block);
+                block = 0.0;
+            }
+        }
+        check (high > 4.0 * low, "accent marca los pasos");
+        p.accent = 0.0f;
+
+        p.sizeMs = 500.0f;
+        p.density = 100.0f;
+        p.pitch = 24.0f;
+        p.shimmer = p.evolve = p.blur = 1.0f;
+        p.reverse = 0.5f;
+        p.feedback = 0.95f;
+        float top = 0.0f;
+        for (int i = 0; i < 30 * 48000; ++i)
+        {
+            const float x = static_cast<float> (0.5 * std::sin (0.05 * i));
+            p.freeze = i > 20 * 48000;
+            engine.process (x, x, p, l, r);
+            top = std::fmax (top, std::fabs (l));
+        }
+        check (std::isfinite (top) && top > 0.05f && top < 6.0f, "texture acotada");
+    }
     return 0;
 }

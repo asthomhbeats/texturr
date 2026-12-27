@@ -24,6 +24,7 @@ TexturrProcessor::TexturrProcessor()
         layer.voices     = raw (p::layerId (l, "voices"));
         layer.move       = raw (p::layerId (l, "move"));
         layer.mode       = raw (p::layerId (l, "mode"));
+        layer.chord      = raw (p::layerId (l, "chord"));
         layer.engine.setSeed (0x1234567u + 7919u * static_cast<unsigned> (l));
     }
 
@@ -205,6 +206,12 @@ void TexturrProcessor::updateControl (Layer& layer, const std::array<float, p::n
     g.mode = static_cast<texturr::LayerMode> (juce::roundToInt (layer.mode->load()));
     g.repeats = juce::roundToInt (v[p::repeats]);
     g.chance = v[p::chance];
+    g.chord = juce::roundToInt (layer.chord->load());
+    g.blur = v[p::blur];
+    g.shimmer = v[p::shimmer];
+    g.evolve = v[p::evolve];
+    g.phrase = juce::roundToInt (v[p::phrase]);
+    g.accent = v[p::accent];
 
     // En el fondo de la escala, Level silencia del todo
     layer.gain = juce::Decibels::decibelsToGain (v[p::level], -48.0f);
@@ -327,7 +334,8 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
             if (layer.beats > 0.0f)
             {
-                grain.density = juce::jlimit (1.0f, 100.0f, static_cast<float> (bpm / 60.0) / layer.beats);
+                if (grain.mode == texturr::LayerMode::cloud)
+                    grain.density = juce::jlimit (1.0f, 100.0f, static_cast<float> (bpm / 60.0) / layer.beats);
                 if (grain.externalClock)
                 {
                     const double now = ppq + i * ppqPerSample;
@@ -339,6 +347,8 @@ void TexturrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             // Loop y glitch: trozo = la division elegida o, en Free, Size
             grain.sliceMs = layer.beats > 0.0f ? static_cast<float> (60000.0 * layer.beats / bpm)
                                                : grain.sizeMs;
+            if (grain.mode == texturr::LayerMode::texture && layer.beats <= 0.0f)
+                grain.sliceMs = 2000.0f;   // Free: un paso de la frase cada 2 s
 
             float outL = 0.0f, outR = 0.0f;
             layer.engine.process (dryL, dryR, grain, outL, outR);
@@ -503,12 +513,25 @@ void TexturrProcessor::randomise()
         set (id ("feedback"), between (0.0f, 0.55f));
         set (id ("cutoff"), 1200.0f * std::pow (13.0f, dice.nextFloat()));
         set (id ("level"), l == 0 ? 0.0f : between (-10.0f, -3.0f));
-        const float mode = oneOf ({ 0.0f, 0.0f, 1.0f, 2.0f, 2.0f });
+        const float mode = oneOf ({ 0.0f, 1.0f, 3.0f, 3.0f, 3.0f, 3.0f });
         set (id ("mode"), mode);
         set (id ("smooth"), between (0.4f, 0.9f));
         set (id ("repeats"), oneOf ({ 2.0f, 3.0f, 4.0f, 4.0f, 8.0f }));
         set (id ("chance"), between (0.25f, 0.85f));
-        if (mode > 0.0f)   // los trozos suenan mejor a tempo
+        set (id ("chord"), static_cast<float> (dice.nextInt (8)));
+        set (id ("blur"), between (0.3f, 0.9f));
+        set (id ("shimmer"), oneOf ({ 0.0f, 0.15f, 0.3f, 0.6f }));
+        set (id ("evolve"), between (0.2f, 0.9f));
+        set (id ("phrase"), static_cast<float> (1 + dice.nextInt (16)));
+        set (id ("accent"), oneOf ({ 0.0f, 0.0f, 0.4f, 0.7f, 1.0f }));
+        if (mode > 2.5f)   // texturas: granos largos, sin transposiciones sueltas
+        {
+            set (id ("size"), between (90.0f, 400.0f));
+            set (id ("pitch"), oneOf ({ -12.0f, 0.0f, 0.0f, 0.0f, 12.0f }));
+            set (id ("pitchRandom"), 0.0f);
+            set (id ("sync"), oneOf ({ 0.0f, 1.0f, 2.0f }));
+        }
+        else if (mode > 0.0f)   // los trozos suenan mejor a tempo
         {
             set (id ("sync"), oneOf ({ 1.0f, 2.0f, 2.0f, 4.0f }));
             set (id ("shape"), between (0.4f, 0.95f));
@@ -517,7 +540,7 @@ void TexturrProcessor::randomise()
     set ("ch_on", dice.nextFloat() < 0.35f ? 1.0f : 0.0f);
     set ("ch_mode", static_cast<float> (dice.nextInt (3)));
     set ("ch_amount", between (0.4f, 0.9f));
-    set ("sq_on", dice.nextFloat() < 0.5f ? 1.0f : 0.0f);
+    set ("sq_on", dice.nextFloat() < 0.15f ? 1.0f : 0.0f);
     for (int i = 0; i < texturr::StepSequencer::numSteps; ++i)
         set (p::stepId (i), i > 0 && dice.nextFloat() < 0.3f ? static_cast<float> (1 + dice.nextInt (9)) : 0.0f);
     set ("dl_on", dice.nextFloat() < 0.5f ? 1.0f : 0.0f);

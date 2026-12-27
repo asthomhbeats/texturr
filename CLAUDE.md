@@ -40,3 +40,4 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 - Chorus estilo Juno-60: I 0.513 Hz, II 0.863 Hz, I+II 9.75 Hz (cifras de mediciones publicadas).
 - Demo de audio sin DAW: texturr_snapshot --demo salida.wav
 - Autor y fabricante: AsthomHB. Entrega: .pkg (Mac) y .exe (Windows) en un borrador de Release.
+- El foco del plugin es crear texturas: modo Texture (acorde + frase de 8 pasos + difusion), entre "texturas" y "frases".

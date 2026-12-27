@@ -8,6 +8,9 @@ carga de audio y presets.
 - **Move / Speed / Range:** la posicion avanza, retrocede o vaga sola.
 - **Mode (cada capa):** Cloud (nube de granos; "Smooth" evita los huecos), Loop (repite trozos al
   tempo, "Repeats") y Glitch (ademas los trastoca al azar, "Chance"). "Shape" endurece los cortes.
+- **Texture (modo de capa):** colchon largo y difuso. "Chord" elige el acorde, "Blur" emborrona,
+  "Shimmer" suma octavas, "Evolve" y "Phrase" mueven las notas (un paso por "Sync", o cada 2 s).
+  "Accent" marca pasos fuertes y flojos.
 - **Jitter:** disparo de exacto (0) a muy suelto (1).
 - **Effects:** delay (con "Sync", la perilla Time muestra figuras), reverb y chorus tipo Juno (I, II, I+II).
   Van al final, asi que suenan con o sin capas.

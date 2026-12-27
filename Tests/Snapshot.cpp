@@ -32,8 +32,9 @@ static int renderDemo (const juce::File& file)
         loop.setSample (1, i, static_cast<float> (x));
     }
 
-    const char* wanted[] = { "", "chorus", "Cloud - Cafe con leche", "Loop - Octave ladder",
-                             "Glitch - Broken beat", "Glitch - Three streams", "Steps - Chopped tape" };
+    const char* wanted[] = { "", "chorus", "Texture - Warm halo", "Texture - Glass choir",
+                             "Texture - Slow chords", "Texture - Phrase maker", "Texture - Accents",
+                             "Texture - Broken silk" };
     constexpr int parts = static_cast<int> (std::size (wanted));
     juce::AudioBuffer<float> out (2, parts * length);
     out.clear();

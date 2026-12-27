@@ -359,7 +359,7 @@ MainView::MainView (TexturrProcessor& owner)
     }
     for (auto& k : knobs)
         addChildComponent (k);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &layerOn, &more, &voices, &mode, &move, &sync,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &layerOn, &more, &voices, &mode, &move, &chord, &sync,
                                                                         &scale, &filter, &slope, &delayStyle,
                                                                         &delaySync, &reverbMode, &reverbColour,
                                                                         &delayOn, &reverbOn, &pingPong,
@@ -463,7 +463,7 @@ MainView::~MainView()
     for (auto* k : { &voices, &driveKnob, &mixKnob, &outputKnob }) k->attachment.reset();
     stepPanel.reset();
     chorusKnob.attachment.reset();
-    for (auto* c : { &mode, &move, &sync, &scale, &filter, &slope, &delayStyle, &reverbMode, &reverbColour })
+    for (auto* c : { &mode, &move, &chord, &sync, &scale, &filter, &slope, &delayStyle, &reverbMode, &reverbColour })
         c->attachment.reset();
     for (auto& k : fxKnobs) k.attachment.reset();
     for (auto& b : fxButtons) b.reset();
@@ -500,6 +500,7 @@ void MainView::attachLayer (int newLayer)
     voices.attach (state, p::layerId (layer, "voices"), "Voices");
     mode.attach (state, p::layerId (layer, "mode"), "Mode");
     move.attach (state, p::layerId (layer, "move"), "Move");
+    chord.attach (state, p::layerId (layer, "chord"), "Chord");
     sync.attach (state, p::layerId (layer, "sync"), "Sync");
     scale.attach (state, p::layerId (layer, "scale"), "Scale");
     filter.attach (state, p::layerId (layer, "filter"), "Filter");
@@ -716,7 +717,7 @@ void MainView::updateVisibility()
     const bool basic = onLayer && ! extra;
     shownMode = choiceValue (p::layerId (layer, "mode"));
     shownSync = choiceValue (p::layerId (layer, "sync"));
-    const bool cloud = shownMode == 0, glitch = shownMode == 2;
+    const bool cloud = shownMode == 0, glitch = shownMode == 2, pad = shownMode == 3;
 
     layerOn.setVisible (onLayer);
     more.setVisible (onLayer);
@@ -729,8 +730,12 @@ void MainView::updateVisibility()
     };
     if (basic)
     {
-        show ({ p::size, p::pitch, p::pitchRandom, p::spray, p::level, p::reverse, p::feedback, p::cutoff });
-        if (cloud)
+        show ({ p::size, p::pitch, p::spray, p::level, p::reverse, p::feedback, p::cutoff });
+        if (! pad)
+            show ({ p::pitchRandom });
+        if (pad)
+            show ({ p::density, p::blur, p::shimmer, p::evolve, p::phrase, p::accent });
+        else if (cloud)
             show ({ p::density, p::smoothing, p::jitter, p::speed, p::range });
         else
             show ({ p::repeats, p::shape, p::spread });
@@ -739,15 +744,18 @@ void MainView::updateVisibility()
     }
     if (extra)
         show ({ p::offset, p::spread, p::shape, p::feedbackHp, p::feedbackLp, p::reso });
+    if (extra && pad)
+        show ({ p::feedback });   // en la pagina principal su sitio lo ocupa Accent
 
     // Con Sync puesto, el tempo manda sobre estos
-    knobs[static_cast<size_t> (p::size)].setEnabled (cloud || shownSync == 0);
-    knobs[static_cast<size_t> (p::density)].setEnabled (shownSync == 0);
+    knobs[static_cast<size_t> (p::size)].setEnabled (cloud || pad || shownSync == 0);
+    knobs[static_cast<size_t> (p::density)].setEnabled (pad || shownSync == 0);
 
     mode.setVisible (basic);
     move.setVisible (basic && cloud);
+    chord.setVisible (basic && pad);
     sync.setVisible (extra || (basic && ! cloud));
-    scale.setVisible (extra || (basic && ! cloud));
+    scale.setVisible (extra || (basic && ! cloud && ! pad));
     for (juce::Component* c : std::initializer_list<juce::Component*> { &voices, &filter, &slope })
         c->setVisible (extra);
 
@@ -898,7 +906,7 @@ void MainView::resized()
     {
         return juce::Rectangle<int> (x + 8 + column * 122, y + 14 + row * 134, 118, 120);
     };
-    const bool slicing = shownMode > 0;
+    const bool slicing = shownMode == 1 || shownMode == 2, pad = shownMode == 3;
     const p::Cont third = shownMode == 2 ? p::chance : shownMode == 1 ? p::spread : p::smoothing;
     const p::Cont top[] = { p::size, slicing ? p::repeats : p::density, third, p::pitch, p::pitchRandom,
                             p::spray, p::level };
@@ -908,7 +916,18 @@ void MainView::resized()
     auto slot = [&big] (int column, int row) { return big (column, row).withSizeKeepingCentre (108, 42); };
     mode.setBounds (slot (0, 1).translated (0, -26));
     move.setBounds (slot (0, 1).translated (0, 26));
-    if (! slicing)
+    if (pad)
+    {
+        const p::Cont upper[] = { p::size, p::density, p::blur, p::pitch, p::shimmer, p::evolve, p::level };
+        for (int i = 0; i < 7; ++i)
+            knob (upper[i]).setBounds (big (i, 0));
+        sync.setBounds (slot (0, 1).translated (0, 26));
+        const p::Cont lower[] = { p::phrase, p::accent, p::spray, p::reverse, p::cutoff };
+        for (int i = 0; i < 5; ++i)
+            knob (lower[i]).setBounds (big (i + 1, 1));
+        chord.setBounds (slot (6, 1));
+    }
+    else if (! slicing)
     {
         const p::Cont bottom[] = { p::jitter, p::speed, p::range, p::reverse, p::feedback, p::cutoff };
         for (int i = 0; i < 6; ++i)
@@ -934,6 +953,8 @@ void MainView::resized()
         juce::Component* combos[] = { &sync, &scale, &filter, &slope };
         for (int i = 0; i < 4; ++i)
             combos[i]->setBounds (slot (i, 1));
+        if (pad)
+            knob (p::feedback).setBounds (big (4, 1));
     }
     voices.setBounds (big (6, 0));
 

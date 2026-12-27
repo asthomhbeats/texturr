@@ -145,7 +145,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> layerOnAttachment;
     std::array<texturr::ui::Knob, texturr::params::numCont> knobs;
     texturr::ui::Knob voices;
-    texturr::ui::Choice mode, move, sync, scale, filter, slope;
+    texturr::ui::Choice mode, move, chord, sync, scale, filter, slope;
 
     std::array<texturr::ui::Knob, texturr::params::numFx> fxKnobs;
     texturr::ui::Choice delayStyle, reverbMode, reverbColour;

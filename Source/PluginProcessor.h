@@ -81,6 +81,7 @@ private:
         std::atomic<float>* voices = nullptr;
         std::atomic<float>* move = nullptr;
         std::atomic<float>* mode = nullptr;
+        std::atomic<float>* chord = nullptr;
         texturr::RandomWalk wander;
         double scan = 0.0;
         Linear gate;
