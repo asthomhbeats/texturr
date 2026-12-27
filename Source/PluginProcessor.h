@@ -49,6 +49,7 @@ public:
     void undoRandomise();
     bool canUndo() const { return ! history.empty(); }
     int getPresetIndex() const { return presetIndex; }
+    juce::String getPresetName() const { return apvts.state.getProperty ("presetName", "Init").toString(); }
     bool savePresetFile (const juce::File&);
     bool loadPresetFile (const juce::File&);
     bool loadAudio (const juce::File&);

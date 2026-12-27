@@ -496,10 +496,12 @@ void TexturrProcessor::applyPreset (int index)
         if (auto* parameter = apvts.getParameter (pair.upToFirstOccurrenceOf ("=", false, false)))
             parameter->setValueNotifyingHost (parameter->convertTo0to1 (
                 pair.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
+    apvts.state.setProperty ("presetName", texturr::presets[presetIndex].name, nullptr);
 }
 
 bool TexturrProcessor::savePresetFile (const juce::File& file)
 {
+    apvts.state.setProperty ("presetName", file.getFileNameWithoutExtension(), nullptr);
     auto xml = apvts.copyState().createXml();
     return xml != nullptr && xml->writeTo (file);
 }
@@ -509,7 +511,9 @@ bool TexturrProcessor::loadPresetFile (const juce::File& file)
     auto xml = juce::parseXML (file);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return false;
-    apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    auto state = juce::ValueTree::fromXml (*xml);
+    state.setProperty ("presetName", file.getFileNameWithoutExtension(), nullptr);
+    apvts.replaceState (state);
     return true;
 }
 

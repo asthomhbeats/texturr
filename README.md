@@ -8,8 +8,15 @@ carga de audio y presets.
 - **Move / Speed / Range:** la posicion avanza, retrocede o vaga sola.
 - **Jitter:** disparo de exacto (0) a muy suelto (1).
 - **Layer A/B/C, Effects, Modulation:** paginas. "More controls" muestra el resto.
-- **Random / Undo:** variaciones al azar y vuelta atras.
-- **Freeze, Load audio, Live, Save, Open.** Doble clic en un control lo restablece.
+- **Dado / Undo:** ajustes al azar y vuelta atras.
+- **Presets:** el boton del nombre los lista por categoria; "Save" pide nombre y categoria
+  (puedes escribir una nueva).
+- **Theme:** skins Beige, Cafe, Night y Mint; cada color se puede cambiar. Import/Export skin.
+- **Tamano:** 50, 70, 80, 100 o 120 %, o estirando la esquina. "Use N% as default" lo recuerda.
+- **Freeze, Load audio, Live.** Doble clic en un control lo restablece.
+
+Presets y ajustes se guardan en `~/Library/Application Support/texturr/` (macOS)
+o `%APPDATA%\texturr\` (Windows).
 
 ## Descargar
 En GitHub: Actions → la ultima ejecucion de "Compilar texturr" → Artifacts.

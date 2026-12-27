@@ -30,7 +30,8 @@ Modulos: granular tipo Portal, modulacion ritmica tipo Infiltrator, filtro/satur
 - Sync alinea los granos a la rejilla del host mientras reproduce.
 - Referencia de funciones: autochroma. Interfaz, presets y codigo propios; no copiar su diseno.
 - Tres capas independientes (buffer, filtro y nivel propios).
-- Interfaz en tonos cafe (sustituye la paleta pastel).
+- Interfaz beige claro por defecto, con skins editables (sustituye el cafe, que queda como skin).
+- Perillas grises; arco verde pastel en capas, amarillo en efectos y salida, rojo en modulacion.
 - Captura y prueba de presets: cmake -DTEXTURR_SNAPSHOT=ON, ejecutar texturr_snapshot salida.png.
 - Delay y reverb propios, despues de las capas (delay -> reverb).
 - Pantalla: onda grande con los granos; controles por paginas.

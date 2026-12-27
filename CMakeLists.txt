@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Arquitecturas macOS")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "macOS minimo")
 
-project(texturr VERSION 0.4.0 LANGUAGES C CXX)
+project(texturr VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -54,6 +54,7 @@ target_link_libraries(texturr
     PRIVATE
         texturr_dsp
         juce::juce_audio_utils
+        juce::juce_gui_extra
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags

@@ -11,27 +11,69 @@ juce::Font font (float height, bool bold = false)
     return juce::Font (juce::FontOptions (height, bold ? juce::Font::bold : juce::Font::plain));
 }
 
-// Posiciones fijas de la ventana (1000 x 700)
-const juce::Rectangle<int> stageArea { 16, 56, 968, 300 }, panelArea { 16, 404, 868, 282 },
-                           outArea { 896, 404, 88, 282 };
+// Posiciones fijas del diseno (1000 x 720)
+const juce::Rectangle<int> stageArea { 16, 76, 968, 300 }, panelArea { 16, 424, 868, 282 },
+                           outArea { 896, 424, 88, 282 };
+
+using Slot = ui::Theme::Slot;
+
+// "texturr" en serif cursiva, a franjas horizontales de colores retro
+void drawLogo (juce::Graphics& g, juce::Rectangle<float> area, juce::Colour outline)
+{
+    const juce::Font serif (juce::FontOptions (juce::Font::getDefaultSerifFontName(), 62.0f,
+                                               juce::Font::bold | juce::Font::italic));
+    juce::GlyphArrangement glyphs;
+    glyphs.addLineOfText (serif, "texturr", 0.0f, 0.0f);
+    juce::Path word;
+    glyphs.createPath (word);
+    word.scaleToFit (area.getX(), area.getY(), area.getWidth(), area.getHeight(), true);
+
+    g.setColour (outline.withAlpha (0.6f));
+    g.strokePath (word, juce::PathStrokeType (2.5f));
+
+    const juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (word);
+    const juce::uint32 stripes[] = { 0xff5ebd3e, 0xfffcb827, 0xfff7821b, 0xffe03a3e, 0xff963d97, 0xff009ddc };
+    const auto box = word.getBounds();
+    // El verde cubre las puntas altas y el borde superior de las minusculas,
+    // para que las seis franjas se vean en todas las letras
+    const float first = box.getHeight() * 0.31f, h = (box.getHeight() - first) / 5.0f;
+    for (int i = 0; i < 6; ++i)
+    {
+        g.setColour (juce::Colour (stripes[i]));
+        g.fillRect (box.getX(), i == 0 ? box.getY() : box.getY() + first + (i - 1) * h,
+                    box.getWidth(), (i == 0 ? first : h) + 0.5f);
+    }
+}
 }
 
 // ---------------------------------------------------------------- estilo
-ui::LookAndFeel::LookAndFeel()
+void ui::LookAndFeel::refresh()
 {
-    setColour (juce::ComboBox::textColourId, text);
-    setColour (juce::PopupMenu::backgroundColourId, raised);
-    setColour (juce::PopupMenu::textColourId, text);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, layer[0]);
-    setColour (juce::PopupMenu::highlightedTextColourId, background);
-    setColour (juce::TextButton::textColourOffId, text);
-    setColour (juce::TextButton::textColourOnId, background);
-    setColour (juce::ToggleButton::textColourId, text);
-    setColour (juce::ToggleButton::tickColourId, layer[0]);
-    setColour (juce::ToggleButton::tickDisabledColourId, muted);
-    setColour (juce::Slider::textBoxTextColourId, muted);
+    const auto ink = theme[Theme::text], face = theme[Theme::button];
+    const juce::Colour dark (0xff2a251f);
+    setColour (juce::ComboBox::textColourId, ink);
+    setColour (juce::ComboBox::backgroundColourId, face);
+    setColour (juce::PopupMenu::backgroundColourId, face);
+    setColour (juce::PopupMenu::textColourId, ink);
+    setColour (juce::PopupMenu::headerTextColourId, theme[Theme::muted]);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, theme[Theme::effects]);
+    setColour (juce::PopupMenu::highlightedTextColourId, dark);
+    setColour (juce::TextButton::textColourOffId, ink);
+    setColour (juce::TextButton::textColourOnId, dark);
+    setColour (juce::ToggleButton::textColourId, ink);
+    setColour (juce::ToggleButton::tickDisabledColourId, theme[Theme::muted]);
+    setColour (juce::Slider::textBoxTextColourId, theme[Theme::muted]);
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    setColour (juce::Slider::rotarySliderFillColourId, layer[0]);
+    setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    setColour (juce::TextEditor::backgroundColourId, face);
+    setColour (juce::TextEditor::textColourId, ink);
+    setColour (juce::TextEditor::outlineColourId, theme[Theme::line]);
+    setColour (juce::CaretComponent::caretColourId, ink);
+    setColour (juce::TooltipWindow::backgroundColourId, face);
+    setColour (juce::TooltipWindow::textColourId, ink);
+    setColour (juce::Label::textColourId, ink);
+    setColour (juce::BubbleComponent::backgroundColourId, face);
 }
 
 void ui::LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float position,
@@ -41,41 +83,45 @@ void ui::LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, 
     const float r = 0.5f * juce::jmin (area.getWidth(), area.getHeight());
     const auto c = area.getCentre();
     const float angle = startAngle + position * (endAngle - startAngle);
+    const float thick = juce::jlimit (3.0f, 6.0f, r * 0.15f), body = r - thick - 2.5f;
 
-    g.setColour (raised);
-    g.fillEllipse (c.x - r + 5.0f, c.y - r + 5.0f, 2.0f * r - 10.0f, 2.0f * r - 10.0f);
+    g.setColour (theme[Theme::knob]);
+    g.fillEllipse (c.x - body, c.y - body, 2.0f * body, 2.0f * body);
+    g.setColour (theme[Theme::knob].darker (0.25f));
+    g.drawEllipse (c.x - body, c.y - body, 2.0f * body, 2.0f * body, 1.2f);
 
     juce::Path track, value;
     track.addCentredArc (c.x, c.y, r - 2.0f, r - 2.0f, 0.0f, startAngle, endAngle, true);
     value.addCentredArc (c.x, c.y, r - 2.0f, r - 2.0f, 0.0f, startAngle, angle, true);
-    const juce::PathStrokeType stroke (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-    g.setColour (line);
+    const juce::PathStrokeType stroke (thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    g.setColour (theme[Theme::line]);
     g.strokePath (track, stroke);
     g.setColour (slider.findColour (juce::Slider::rotarySliderFillColourId));
     g.strokePath (value, stroke);
 
-    g.setColour (text);
-    g.drawLine ({ c.getPointOnCircumference (r * 0.2f, angle), c.getPointOnCircumference (r - 7.0f, angle) }, 2.0f);
+    g.setColour (theme[Theme::knob].contrasting (0.85f));
+    g.drawLine ({ c.getPointOnCircumference (body * 0.35f, angle),
+                  c.getPointOnCircumference (body - 2.0f, angle) }, 2.6f);
 }
 
 void ui::LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&,
                                             bool hover, bool down)
 {
     auto colour = button.getToggleState() ? button.findColour (juce::TextButton::buttonOnColourId)
-                                          : raised;
+                                          : theme[Theme::button];
     if (hover || down)
-        colour = colour.brighter (0.12f);
+        colour = colour.interpolatedWith (theme[Theme::text], down ? 0.16f : 0.08f);
     g.setColour (colour);
     g.fillRoundedRectangle (button.getLocalBounds().toFloat(), 8.0f);
 }
 
 void ui::LookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox&)
 {
-    g.setColour (raised);
+    g.setColour (theme[Theme::button]);
     g.fillRoundedRectangle (0.0f, 0.0f, static_cast<float> (w), static_cast<float> (h), 6.0f);
     juce::Path arrow;
     arrow.addTriangle (w - 13.0f, h * 0.42f, w - 5.0f, h * 0.42f, w - 9.0f, h * 0.64f);
-    g.setColour (muted);
+    g.setColour (theme[Theme::muted]);
     g.fillPath (arrow);
 }
 
@@ -104,7 +150,7 @@ void ui::Knob::resized() { slider.setBounds (getLocalBounds().withTrimmedTop (14
 
 void ui::Knob::paint (juce::Graphics& g)
 {
-    g.setColour (text);
+    g.setColour (findColour (juce::Label::textColourId));
     g.setFont (font (12.0f, true));
     g.drawText (title, getLocalBounds().removeFromTop (14), juce::Justification::centred);
 }
@@ -126,7 +172,7 @@ void ui::Choice::resized() { box.setBounds (getLocalBounds().withTrimmedTop (tit
 
 void ui::Choice::paint (juce::Graphics& g)
 {
-    g.setColour (muted);
+    g.setColour (findColour (juce::Slider::textBoxTextColourId));
     g.setFont (font (11.0f));
     if (title.isNotEmpty())
         g.drawText (title, getLocalBounds().removeFromTop (14), juce::Justification::centredLeft);
@@ -164,10 +210,10 @@ void ui::Stage::advance (float seconds)
 void ui::Stage::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat();
-    g.setColour (panel);
+    g.setColour (theme[Theme::panel]);
     g.fillRoundedRectangle (area, 14.0f);
 
-    g.setColour (line.withAlpha (0.45f));
+    g.setColour (theme[Theme::line].withAlpha (0.6f));
     for (int s = 1; s < static_cast<int> (span); ++s)
         g.fillRect (xFor (static_cast<float> (s)), 24.0f, 1.0f, area.getHeight() - 48.0f);
     g.fillRect (12.0f, yFor (0.0f), area.getWidth() - 24.0f, 1.0f);
@@ -182,17 +228,17 @@ void ui::Stage::paint (juce::Graphics& g)
     for (int i = TexturrProcessor::scopeSize - 1; i >= 0; --i)
         wave.lineTo (xFor (0.01f * i), middle + level (i) * reach + 0.5f);
     wave.closeSubPath();
-    g.setColour (muted.withAlpha (0.42f));
+    g.setColour (theme[Theme::muted].withAlpha (0.4f));
     g.fillPath (wave);
 
     // Zona de la capa elegida: offset, spray y recorrido
-    const auto colour = ui::layer[static_cast<size_t> (selected)];
+    const auto colour = theme.layer (selected);
     const float offset = 0.001f * read (p::layerId (selected, "offset"));
     const float spray = 0.001f * read (p::layerId (selected, "spray"));
     const float range = read (p::layerId (selected, "move")) > 0.5f
                           ? 0.001f * read (p::layerId (selected, "range")) : 0.0f;
     const float right = xFor (juce::jmin (span, offset)), left = xFor (juce::jmin (span, offset + spray + range));
-    g.setColour (colour.withAlpha (0.13f));
+    g.setColour (colour.withAlpha (0.2f));
     g.fillRoundedRectangle (left, 22.0f, juce::jmax (3.0f, right - left), area.getHeight() - 44.0f, 6.0f);
 
     // Granos: se desvanecen al terminar
@@ -205,21 +251,21 @@ void ui::Stage::paint (juce::Graphics& g)
         const float width = juce::jmax (8.0f, grain.seconds / span * (area.getWidth() - 24.0f));
         const float x = juce::jmin (xFor (grain.back), area.getWidth() - 12.0f - width);
         const float height = 5.0f + 6.0f * fade;
-        g.setColour (ui::layer[static_cast<size_t> (grain.layer)].withAlpha (0.12f + 0.8f * fade));
+        g.setColour (theme.layer (grain.layer).darker (0.2f).withAlpha (0.15f + 0.85f * fade));
         g.fillRoundedRectangle (x, yFor (grain.semitones) - height * 0.5f, width, height, height * 0.5f);
     }
 
     // Manejador de la capa elegida
     const juce::Point<float> handle (xFor (juce::jmin (span, offset)), yFor (read (p::layerId (selected, "pitch"))));
-    g.setColour (background);
+    g.setColour (theme[Theme::button]);
     g.fillEllipse (juce::Rectangle<float> (24.0f, 24.0f).withCentre (handle));
-    g.setColour (colour);
+    g.setColour (colour.darker (0.2f));
     g.drawEllipse (juce::Rectangle<float> (24.0f, 24.0f).withCentre (handle), 3.0f);
     g.setFont (font (12.0f, true));
     g.drawText (juce::String::charToString (static_cast<juce::juce_wchar> ('A' + selected)),
                 juce::Rectangle<float> (24.0f, 24.0f).withCentre (handle), juce::Justification::centred);
 
-    g.setColour (muted);
+    g.setColour (theme[Theme::muted]);
     g.setFont (font (12.0f));
     const auto name = processor.getAudioName();
     const bool frozen = read ("freeze") > 0.5f;
@@ -257,38 +303,31 @@ void ui::Stage::mouseUp (const juce::MouseEvent&)
 }
 
 // ---------------------------------------------------------------- ventana
-TexturrEditor::TexturrEditor (TexturrProcessor& owner)
-    : AudioProcessorEditor (owner), processor (owner), stage (owner)
+MainView::MainView (TexturrProcessor& owner)
+    : processor (owner), stage (owner, look.theme), saveDialog (look.theme), themeEditor (look.theme)
 {
+    {
+        juce::PropertiesFile settings (ui::settingsOptions());
+        if (look.theme.fromString (settings.getValue ("theme")))
+            look.refresh();
+    }
     setLookAndFeel (&look);
     auto& state = processor.apvts;
 
-    for (int i = 0; i < numPresets; ++i)
-        presetBox.addItem (presets[i].name, i + 1);
-    presetBox.onChange = [this]
-    {
-        const int index = presetBox.getSelectedId() - 1;
-        if (index >= 0)
-            processor.applyPreset (index);
-    };
-    auto step = [this] (int delta)
-    {
-        const int index = (processor.getPresetIndex() + delta + numPresets) % numPresets;
-        processor.applyPreset (index);
-        presetBox.setSelectedId (index + 1, juce::dontSendNotification);
-    };
-    previous.onClick = [step] { step (-1); };
-    next.onClick = [step] { step (1); };
+    presetButton.onClick = [this] { showPresetMenu(); };
+    previous.onClick = [this] { stepPreset (-1); };
+    next.onClick = [this] { stepPreset (1); };
     save.onClick = [this]
     {
-        chooseFile ("Save preset", "*.texturr", true,
-                    [this] (const juce::File& f) { processor.savePresetFile (f.withFileExtension ("texturr")); });
+        const auto current = processor.getPresetName();
+        saveDialog.open (current.contains (" - ") || current == "Init" ? juce::String() : current);
     };
-    open.onClick = [this]
-    {
-        chooseFile ("Open preset", "*.texturr", false,
-                    [this] (const juce::File& f) { processor.loadPresetFile (f); });
-    };
+    saveDialog.save = [this] (const juce::File& f) { return processor.savePresetFile (f); };
+    saveDialog.close = [this] { saveDialog.setVisible (false); refreshHeader(); };
+    themeEditor.changed = [this] { applyTheme(); };
+    themeEditor.close = [this] { themeEditor.setVisible (false); };
+    themeButton.onClick = [this] { themeEditor.open(); };
+    sizeButton.onClick = [this] { showSizeMenu(); };
     loadAudio.onClick = [this]
     {
         chooseFile ("Load audio", "*.wav;*.aif;*.aiff;*.flac;*.mp3", false,
@@ -296,17 +335,17 @@ TexturrEditor::TexturrEditor (TexturrProcessor& owner)
     };
     liveInput.onClick = [this] { processor.clearAudio(); refreshHeader(); };
     freeze.setClickingTogglesState (true);
-    freeze.setColour (juce::TextButton::buttonOnColourId, ui::layer[2]);
     freezeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, "freeze", freeze);
 
-    random.onClick = [this] { processor.randomise(); undo.setEnabled (true); };
+    dice.onClick = [this] { processor.randomise(); undo.setEnabled (true); };
     undo.onClick = [this] { processor.undoRandomise(); undo.setEnabled (processor.canUndo()); };
     undo.setEnabled (processor.canUndo());
     more.onClick = [this] { updateVisibility(); };
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBox, &previous, &next, &save,
-                                                                        &open, &random, &undo, &loadAudio,
-                                                                        &liveInput, &freeze, &stage })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &presetButton, &previous, &next, &save,
+                                                                        &dice, &undo, &loadAudio, &liveInput,
+                                                                        &freeze, &themeButton, &sizeButton,
+                                                                        &stage })
         addAndMakeVisible (c);
 
     const char* tabNames[] = { "Layer A", "Layer B", "Layer C", "Effects", "Modulation" };
@@ -314,8 +353,6 @@ TexturrEditor::TexturrEditor (TexturrProcessor& owner)
     {
         auto& tab = tabs[static_cast<size_t> (t)];
         tab.setButtonText (tabNames[t]);
-        tab.setColour (juce::TextButton::buttonOnColourId,
-                       t < p::numLayers ? ui::layer[static_cast<size_t> (t)] : ui::muted);
         tab.onClick = [this, t] { showPage (t); };
         addAndMakeVisible (tab);
     }
@@ -384,16 +421,18 @@ TexturrEditor::TexturrEditor (TexturrProcessor& owner)
     mixKnob.attach (state, "mix", "Mix");
     outputKnob.attach (state, "output", "Output");
 
+    addChildComponent (saveDialog);
+    addChildComponent (themeEditor);
     attachLayer (0);
     showPage (layerA);
     refreshHeader();
-    setSize (1000, 700);
-    sendLookAndFeelChange();   // las cajas de texto se crearon antes del estilo
+    setSize (designWidth, designHeight);
+    applyTheme();
     stage.discardPending();
     startTimerHz (30);
 }
 
-TexturrEditor::~TexturrEditor()
+MainView::~MainView()
 {
     // Primero los enlaces, despues el temporizador y por ultimo el estilo
     freezeAttachment.reset();
@@ -416,11 +455,11 @@ TexturrEditor::~TexturrEditor()
     setLookAndFeel (nullptr);
 }
 
-void TexturrEditor::attachLayer (int newLayer)
+void MainView::attachLayer (int newLayer)
 {
     layer = newLayer;
     auto& state = processor.apvts;
-    const auto colour = ui::layer[static_cast<size_t> (layer)];
+    const auto colour = look.theme[Slot::layers];
 
     layerOnAttachment.reset();
     layerOnAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
@@ -443,7 +482,112 @@ void TexturrEditor::attachLayer (int newLayer)
     stage.select (layer);
 }
 
-void TexturrEditor::showPage (int newPage)
+void MainView::applyTheme()
+{
+    look.refresh();
+    const auto& t = look.theme;
+    auto lit = [] (juce::Slider& s, juce::Colour c) { s.setColour (juce::Slider::rotarySliderFillColourId, c); };
+
+    for (auto& k : knobs) lit (k.slider, t[Slot::layers]);
+    lit (voices.slider, t[Slot::layers]);
+    for (auto& k : fxKnobs) lit (k.slider, t[Slot::effects]);
+    for (auto* k : { &driveKnob, &mixKnob, &outputKnob }) lit (k->slider, t[Slot::effects]);
+    for (auto& panel : mods)
+    {
+        for (auto& k : panel.knobs) lit (k.slider, t[Slot::modulation]);
+        for (auto& a : panel.amount) lit (a, t[Slot::modulation]);
+    }
+    for (int i = 0; i < numPages; ++i)
+        tabs[static_cast<size_t> (i)].setColour (juce::TextButton::buttonOnColourId,
+            i < p::numLayers ? t[Slot::layers] : i == effects ? t[Slot::effects] : t[Slot::modulation]);
+    freeze.setColour (juce::TextButton::buttonOnColourId, t[Slot::modulation]);
+    layerOn.setColour (juce::ToggleButton::tickColourId, t[Slot::layers].darker (0.45f));
+    for (auto* b : { &delayOn, &reverbOn, &pingPong })
+        b->setColour (juce::ToggleButton::tickColourId, t[Slot::effects].darker (0.45f));
+    more.setColour (juce::ToggleButton::tickColourId, t[Slot::text]);
+    dice.face = t[Slot::button];
+    dice.ink = t[Slot::text];
+    sendLookAndFeelChange();
+    repaint();
+}
+
+void MainView::stepPreset (int delta)
+{
+    const int index = (processor.getPresetIndex() + delta + numPresets) % numPresets;
+    processor.applyPreset (index);
+    refreshHeader();
+}
+
+void MainView::showPresetMenu()
+{
+    juce::Component::SafePointer<MainView> self (this);
+    juce::PopupMenu menu;
+
+    juce::StringArray categories;
+    for (int i = 1; i < numPresets; ++i)
+        categories.addIfNotAlreadyThere (juce::String (presets[i].name).upToFirstOccurrenceOf (" - ", false, false));
+    for (const auto& folder : ui::presetFolder().findChildFiles (juce::File::findDirectories, false))
+        categories.addIfNotAlreadyThere (folder.getFileName());
+
+    const auto current = processor.getPresetName();
+    auto useFactory = [self] (int i) { if (self) { self->processor.applyPreset (i); self->refreshHeader(); } };
+    menu.addItem ("Init", true, current == "Init", [useFactory] { useFactory (0); });
+    for (const auto& category : categories)
+    {
+        juce::PopupMenu list;
+        for (int i = 1; i < numPresets; ++i)
+        {
+            const juce::String full (presets[i].name);
+            if (full.upToFirstOccurrenceOf (" - ", false, false) == category)
+                list.addItem (full.fromFirstOccurrenceOf (" - ", false, false), true, current == full,
+                              [useFactory, i] { useFactory (i); });
+        }
+        auto files = ui::presetFolder().getChildFile (category).findChildFiles (juce::File::findFiles, false, "*.texturr");
+        files.sort();
+        if (! files.isEmpty())
+            list.addSectionHeader ("Mine");
+        for (const auto& file : files)
+            list.addItem (file.getFileNameWithoutExtension(), true, current == file.getFileNameWithoutExtension(),
+                          [self, file] { if (self) { self->processor.loadPresetFile (file); self->refreshHeader(); } });
+        if (list.getNumItems() > 0)
+            menu.addSubMenu (category, list);
+    }
+    menu.addSeparator();
+    menu.addItem ("Import preset file...", [self]
+    {
+        if (self)
+            self->chooseFile ("Open preset", "*.texturr", false, [self] (const juce::File& f)
+            {
+                if (self) { self->processor.loadPresetFile (f); self->refreshHeader(); }
+            });
+    });
+    menu.addItem ("Show my presets folder", [] { ui::presetFolder().createDirectory(); ui::presetFolder().revealToUser(); });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetButton).withParentComponent (this));
+}
+
+void MainView::showSizeMenu()
+{
+    juce::Component::SafePointer<MainView> self (this);
+    const int now = juce::roundToInt (100.0f * (currentScale ? currentScale() : 1.0f));
+    juce::PopupMenu menu;
+    for (int percent : { 50, 70, 80, 100, 120 })
+        menu.addItem (juce::String (percent) + "%", true, percent == now, [self, percent]
+        {
+            if (self && self->requestScale)
+                self->requestScale (0.01f * static_cast<float> (percent));
+        });
+    menu.addSeparator();
+    menu.addItem ("Use " + juce::String (now) + "% as default", [now] { ui::saveSetting ("scale", 0.01 * now); });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (sizeButton).withParentComponent (this));
+}
+
+void MainView::scaleChanged()
+{
+    if (currentScale)
+        sizeButton.setButtonText (juce::String (juce::roundToInt (100.0f * currentScale())) + "%");
+}
+
+void MainView::showPage (int newPage)
 {
     page = newPage;
     if (page < p::numLayers && page != layer)
@@ -455,7 +599,7 @@ void TexturrEditor::showPage (int newPage)
     repaint();
 }
 
-void TexturrEditor::updateVisibility()
+void MainView::updateVisibility()
 {
     const bool onLayer = page < p::numLayers, extra = onLayer && more.getToggleState();
     const bool basic = onLayer && ! extra;
@@ -494,7 +638,7 @@ void TexturrEditor::updateVisibility()
     repaint();
 }
 
-void TexturrEditor::chooseFile (const juce::String& title, const juce::String& pattern, bool saving,
+void MainView::chooseFile (const juce::String& title, const juce::String& pattern, bool saving,
                                 std::function<void (const juce::File&)> done)
 {
     chooser = std::make_unique<juce::FileChooser> (title, juce::File(), pattern);
@@ -508,37 +652,35 @@ void TexturrEditor::chooseFile (const juce::String& title, const juce::String& p
     });
 }
 
-void TexturrEditor::refreshHeader()
+void MainView::refreshHeader()
 {
-    presetBox.setSelectedId (processor.getPresetIndex() + 1, juce::dontSendNotification);
+    presetButton.setButtonText (processor.getPresetName());
     liveInput.setEnabled (processor.getAudioName().isNotEmpty());
     stage.repaint();
 }
 
-bool TexturrEditor::isInterestedInFileDrag (const juce::StringArray& files)
+bool MainView::isInterestedInFileDrag (const juce::StringArray& files)
 {
     return files.size() == 1 && juce::File (files[0]).hasFileExtension ("wav;aif;aiff;flac;mp3");
 }
 
-void TexturrEditor::filesDropped (const juce::StringArray& files, int, int)
+void MainView::filesDropped (const juce::StringArray& files, int, int)
 {
     processor.loadAudio (juce::File (files[0]));
     refreshHeader();
 }
 
-void TexturrEditor::timerCallback()
+void MainView::timerCallback()
 {
     stage.advance (1.0f / 30.0f);
 }
 
-void TexturrEditor::paint (juce::Graphics& g)
+void MainView::paint (juce::Graphics& g)
 {
-    g.fillAll (ui::background);
-    g.setColour (ui::text);
-    g.setFont (font (28.0f, true));
-    g.drawText ("texturr", 18, 8, 120, 40, juce::Justification::centredLeft);
+    g.fillAll (look.theme[Slot::background]);
+    drawLogo (g, { 16.0f, 10.0f, 184.0f, 56.0f }, look.theme[Slot::text]);
 
-    g.setColour (ui::panel);
+    g.setColour (look.theme[Slot::panel]);
     g.fillRoundedRectangle (outArea.toFloat(), 14.0f);
     if (page != modulation)
         g.fillRoundedRectangle (panelArea.toFloat(), 14.0f);
@@ -546,7 +688,7 @@ void TexturrEditor::paint (juce::Graphics& g)
     const int x = panelArea.getX(), y = panelArea.getY();
     if (page == effects)
     {
-        g.setColour (ui::line);
+        g.setColour (look.theme[Slot::line]);
         g.fillRect (x + 16, y + 141, panelArea.getWidth() - 32, 1);
     }
     if (page == modulation)
@@ -556,34 +698,37 @@ void TexturrEditor::paint (juce::Graphics& g)
         for (int m = 0; m < p::numMods; ++m)
         {
             const juce::Rectangle<int> box (x + m * (width + 8), y, width, panelArea.getHeight());
-            g.setColour (ui::panel);
+            g.setColour (look.theme[Slot::panel]);
             g.fillRoundedRectangle (box.toFloat(), 14.0f);
-            g.setColour (ui::text);
+            g.setColour (look.theme[Slot::text]);
             g.setFont (font (14.0f, true));
             g.drawText (names[m], box.reduced (12, 8).removeFromTop (18), juce::Justification::topLeft);
         }
     }
 }
 
-void TexturrEditor::resized()
+void MainView::resized()
 {
-    // Cabecera
-    previous.setBounds (140, 14, 28, 28);
-    presetBox.setBounds (172, 14, 232, 28);
-    next.setBounds (408, 14, 28, 28);
-    save.setBounds (442, 14, 52, 28);
-    open.setBounds (498, 14, 52, 28);
-    random.setBounds (562, 14, 80, 28);
-    undo.setBounds (646, 14, 52, 28);
-    loadAudio.setBounds (710, 14, 100, 28);
-    liveInput.setBounds (814, 14, 52, 28);
-    freeze.setBounds (896, 14, 88, 28);
+    // Cabecera (el logo ocupa 16..200)
+    previous.setBounds (210, 24, 26, 28);
+    presetButton.setBounds (240, 24, 206, 28);
+    next.setBounds (450, 24, 26, 28);
+    save.setBounds (482, 24, 50, 28);
+    dice.setBounds (540, 21, 34, 34);
+    undo.setBounds (580, 24, 48, 28);
+    loadAudio.setBounds (638, 24, 88, 28);
+    liveInput.setBounds (730, 24, 44, 28);
+    freeze.setBounds (782, 24, 68, 28);
+    themeButton.setBounds (860, 24, 60, 28);
+    sizeButton.setBounds (924, 24, 60, 28);
 
+    saveDialog.setBounds (getLocalBounds());
+    themeEditor.setBounds (getLocalBounds());
     stage.setBounds (stageArea);
     for (int t = 0; t < numPages; ++t)
-        tabs[static_cast<size_t> (t)].setBounds (16 + t * 112, 364, 106, 32);
-    layerOn.setBounds (704, 368, 110, 26);
-    more.setBounds (826, 368, 150, 26);
+        tabs[static_cast<size_t> (t)].setBounds (16 + t * 112, 384, 106, 32);
+    layerOn.setBounds (704, 388, 110, 26);
+    more.setBounds (826, 388, 150, 26);
 
     const int x = panelArea.getX(), y = panelArea.getY();
     auto knob = [this] (p::Cont c) -> ui::Knob& { return knobs[static_cast<size_t> (c)]; };
@@ -655,4 +800,33 @@ void TexturrEditor::resized()
     driveKnob.setBounds (outArea.getX() + 4, outArea.getY() + 8, 80, 86);
     mixKnob.setBounds (outArea.getX() + 4, outArea.getY() + 98, 80, 86);
     outputKnob.setBounds (outArea.getX() + 4, outArea.getY() + 188, 80, 86);
+}
+
+// ---------------------------------------------------------------- editor
+TexturrEditor::TexturrEditor (TexturrProcessor& owner) : AudioProcessorEditor (owner), view (owner)
+{
+    addAndMakeVisible (view);
+    view.requestScale = [this] (float s) { setScale (s); };
+    view.currentScale = [this] { return static_cast<float> (getWidth()) / MainView::designWidth; };
+
+    // Se puede estirar desde la esquina, siempre con la misma proporcion
+    setResizable (true, true);
+    setResizeLimits (MainView::designWidth / 2, MainView::designHeight / 2,
+                     MainView::designWidth * 3 / 2, MainView::designHeight * 3 / 2);
+    getConstrainer()->setFixedAspectRatio (static_cast<double> (MainView::designWidth) / MainView::designHeight);
+
+    juce::PropertiesFile settings (ui::settingsOptions());
+    setScale (static_cast<float> (settings.getDoubleValue ("scale", 1.0)));
+}
+
+void TexturrEditor::setScale (float scale)
+{
+    const float s = juce::jlimit (0.5f, 1.5f, scale);
+    setSize (juce::roundToInt (s * MainView::designWidth), juce::roundToInt (s * MainView::designHeight));
+}
+
+void TexturrEditor::resized()
+{
+    view.setTransform (juce::AffineTransform::scale (static_cast<float> (getWidth()) / MainView::designWidth));
+    view.scaleChanged();
 }

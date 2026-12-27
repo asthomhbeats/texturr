@@ -2,6 +2,7 @@
 // mueven los granos, tres capas, cuatro moduladores y presets.
 #pragma once
 
+#include "Panels.h"
 #include "PluginProcessor.h"
 
 #include <array>
@@ -9,15 +10,13 @@
 
 namespace texturr::ui
 {
-const juce::Colour background { 0xff33241b }, panel { 0xff453126 }, raised { 0xff574032 },
-                   line { 0xff75594a }, text { 0xfff4e9da }, muted { 0xffc4ab95 };
-const std::array<juce::Colour, 3> layer { juce::Colour (0xffe8ae5f), juce::Colour (0xffd9805a),
-                                          juce::Colour (0xffeedcbc) };
-
 class LookAndFeel : public juce::LookAndFeel_V4
 {
 public:
-    LookAndFeel();
+    Theme theme = defaultTheme();
+
+    LookAndFeel() { refresh(); }
+    void refresh();                 // aplica theme a los colores de JUCE
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float position,
                            float startAngle, float endAngle, juce::Slider&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
@@ -55,7 +54,7 @@ struct Choice : juce::Component
 class Stage : public juce::Component
 {
 public:
-    explicit Stage (TexturrProcessor& p) : processor (p) {}
+    Stage (TexturrProcessor& p, const Theme& t) : processor (p), theme (t) {}
 
     void select (int newLayer) { selected = newLayer; repaint(); }
     void advance (float seconds);
@@ -76,18 +75,28 @@ private:
     juce::RangedAudioParameter* parameter (const char* name) const;
 
     TexturrProcessor& processor;
+    const Theme& theme;
     std::deque<Grain> grains;
     int selected = 0;
 };
 } // namespace texturr::ui
 
-class TexturrEditor : public juce::AudioProcessorEditor,
-                      public juce::FileDragAndDropTarget,
-                      private juce::Timer
+// Todo el contenido, dibujado a 1000 x 720; el editor lo escala
+class MainView : public juce::Component,
+                 public juce::FileDragAndDropTarget,
+                 private juce::Timer
 {
 public:
-    explicit TexturrEditor (TexturrProcessor&);
-    ~TexturrEditor() override;
+    static constexpr int designWidth = 1000, designHeight = 720;
+
+    explicit MainView (TexturrProcessor&);
+    ~MainView() override;
+
+    std::function<void (float)> requestScale;
+    std::function<float()> currentScale;
+    void scaleChanged();
+    void showTheme() { themeEditor.open(); }
+    void showSave()  { saveDialog.open ({}); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -103,6 +112,10 @@ public:
 private:
     void timerCallback() override;
     void attachLayer (int);
+    void applyTheme();
+    void showPresetMenu();
+    void showSizeMenu();
+    void stepPreset (int);
     void updateVisibility();
     void chooseFile (const juce::String& title, const juce::String& pattern, bool save,
                      std::function<void (const juce::File&)>);
@@ -111,13 +124,16 @@ private:
     TexturrProcessor& processor;
     texturr::ui::LookAndFeel look;
 
-    juce::ComboBox presetBox;
-    juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, open { "Open" },
-                     random { "Random" }, undo { "Undo" },
+    juce::TextButton presetButton, previous { "<" }, next { ">" }, save { "Save" }, undo { "Undo" },
+                     themeButton { "Theme" }, sizeButton { "100%" },
                      loadAudio { "Load audio" }, liveInput { "Live" }, freeze { "Freeze" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> freezeAttachment;
 
     texturr::ui::Stage stage;
+    texturr::ui::DiceButton dice;
+    texturr::ui::SaveDialog saveDialog;
+    texturr::ui::ThemeEditor themeEditor;
+    juce::TooltipWindow tooltips { this };
 
     std::array<juce::TextButton, numPages> tabs;
     juce::ToggleButton layerOn { "Layer on" }, more { "More controls" };
@@ -144,6 +160,20 @@ private:
 
     std::unique_ptr<juce::FileChooser> chooser;
     int page = layerA, layer = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
+};
+
+class TexturrEditor : public juce::AudioProcessorEditor
+{
+public:
+    explicit TexturrEditor (TexturrProcessor&);
+    void resized() override;
+    MainView& content() { return view; }
+
+private:
+    void setScale (float);
+    MainView view;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TexturrEditor)
 };

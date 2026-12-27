@@ -111,7 +111,13 @@ int main (int argc, char** argv)
     processor.applyPreset (argc > 2 ? juce::String (argv[2]).getIntValue() : 3);
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     if (argc > 3)
-        static_cast<TexturrEditor*> (editor.get())->showPage (juce::String (argv[3]).getIntValue());
+        {
+        auto& view = static_cast<TexturrEditor*> (editor.get())->content();
+        const int wanted = juce::String (argv[3]).getIntValue();
+        if (wanted == 5)      view.showTheme();
+        else if (wanted == 6) view.showSave();
+        else                  view.showPage (wanted);
+    }
     for (int frame = 0; frame < 60; ++frame)
     {
         for (int block = 0; block < 3; ++block)
