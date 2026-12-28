@@ -1,0 +1,25 @@
+# Compilacion de los instaladores de Mac en codemagic.io (se lanza a mano: "Start new build")
+workflows:
+  mac:
+    name: Instaladores Mac
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Compilar y probar
+        script: |
+          set -e
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 8
+          ctest --test-dir build --output-on-failure
+      - name: Firmar y crear el .pkg
+        script: |
+          set -e
+          bundle=build/texturr_artefacts/Release/VST3/texturr.vst3
+          codesign --force --deep --sign - "$bundle"
+          lipo "$bundle/Contents/MacOS/texturr" -verify_arch x86_64 arm64
+          VERSION=$(sed -n 's/^project(texturr VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          installer/mac/build_pkg.sh "$VERSION"
+    artifacts:
+      - dist/*.pkg
