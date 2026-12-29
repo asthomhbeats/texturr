@@ -1,0 +1,35 @@
+# GitHub a veces no asigna maquina Mac y cancela el trabajo sin ejecutar ningun paso.
+# En ese caso se relanza solo, cada 20 minutos, hasta 12 veces. Los errores de codigo
+# no se reintentan.
+name: Reintentar Mac
+
+on:
+  workflow_run:
+    workflows: ["Compilar texturr"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Relanzar mientras el trabajo de Mac no llegue a empezar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          for attempt in $(seq 1 12); do
+            unstarted=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" \
+              --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length')
+            [ "$unstarted" -gt 0 ] || exit 0
+            sleep 1200
+            echo "Reintento $attempt"
+            gh run rerun "$RUN" --failed --repo "$REPO"
+            sleep 60
+            while [ "$(gh api "repos/$REPO/actions/runs/$RUN" --jq .status)" != "completed" ]; do sleep 60; done
+          done
