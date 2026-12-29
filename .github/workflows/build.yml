@@ -34,7 +34,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           BIN=build/texturr_artefacts/Release/VST3/texturr.vst3/Contents/MacOS/texturr
-          lipo "$BIN" -verify_arch x86_64 arm64
+          archs=" $(lipo -archs "$BIN") "; echo "Arquitecturas:$archs"
+          [[ "$archs" == *" x86_64 "* && "$archs" == *" arm64 "* ]]
           otool -arch x86_64 -l "$BIN" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX"
           otool -arch x86_64 -l "$BIN" | grep -qE "(minos|version) 10\.15"
 
